@@ -11,8 +11,8 @@
 
 export const SUPABASE_CONFIG = {
   // Omple aquests dos camps amb els valors de Supabase -> Project Settings -> API
-  url: '',
-  anonKey: '',
+  url: 'https://ztqkgkmemfmnvjflraao.supabase.co',
+  anonKey: 'https://ztqkgkmemfmnvjflraao.supabase.co/rest/v1/',
   photoBucket: 'sightings-photos',
   signedUrlTtlSeconds: 3600
 };
