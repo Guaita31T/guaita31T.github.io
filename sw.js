@@ -2,14 +2,14 @@
  * @fileoverview Service Worker de Guaita31T: App Shell offline i memòria cau de tessel·les ICGC/OSM.
  * @project Guaita31T
  * @module sw
- * @version 1.0.0
+ * @version 2.1.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
-const SHELL_CACHE = 'guaita31t-shell-v1.0.0';
-const TILES_CACHE = 'guaita31t-tiles-v1.0.0';
+const SHELL_CACHE = 'guaita31t-shell-v2.1.0';
+const TILES_CACHE = 'guaita31t-tiles-v2.1.0';
 const MAX_TILES_CACHED = 600;
 
 const APP_SHELL_ASSETS = [
@@ -23,6 +23,7 @@ const APP_SHELL_ASSETS = [
   './css/components.css',
   './css/hud.css',
   './js/app.js',
+  './js/config/supabase-config.js',
   './js/core/geo-math.js',
   './js/core/state.js',
   './js/core/i18n.js',
@@ -32,10 +33,12 @@ const APP_SHELL_ASSETS = [
   './js/hardware/compass-hud.js',
   './js/map/map-engine.js',
   './js/map/offline-radar.js',
+  './js/services/auth-service.js',
   './js/services/storage-offline.js',
   './js/services/sync-service.js',
   './js/services/simulator.js',
   './js/services/export-service.js',
+  './js/ui/auth-modal.js',
   './js/ui/coord-view.js',
   './js/ui/field-view.js',
   './js/ui/citizen-view.js'
@@ -75,6 +78,12 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
+
+  // No interceptar crides API/Realtime/Storage de Supabase
+  if (url.hostname.includes('supabase.co') || url.hostname.includes('supabase.in')) {
+    return;
+  }
+
   const isMapTile =
     url.hostname.includes('geoserveis.icgc.cat') ||
     url.hostname.includes('tile.openstreetmap.org');

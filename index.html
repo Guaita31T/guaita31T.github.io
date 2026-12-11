@@ -39,6 +39,7 @@
         <input id="declination-input" type="number" step="0.1" min="-15" max="15" value="1.9" aria-label="Declinació magnètica en graus" />
         <span>°</span>
       </label>
+      <button id="auth-btn" class="btn btn-ghost" title="Mode de sincronització / Accés professional">Simulador DIBA</button>
       <button id="theme-toggle" class="btn btn-ghost" title="Canviar Mode Dia / Mode Nit">Mode Nit</button>
     </div>
   </header>
@@ -52,7 +53,7 @@
   <div id="hud-modal" class="hud-overlay hidden" role="dialog" aria-modal="true" aria-label="Visor tàctic de càmera i brúixola">
     <video id="hud-video" autoplay playsinline muted></video>
     <canvas id="hud-canvas" class="hidden"></canvas>
-    <div class="hud-reticle" aria-hidden="true">
+    <div id="hud-reticle" class="hud-reticle" aria-hidden="true">
       <div class="hud-cross-h"></div>
       <div class="hud-cross-v"></div>
       <div class="hud-ring"></div>
@@ -60,17 +61,23 @@
     <div class="hud-telemetry">
       <div class="hud-azimuth"><span id="hud-mag">---</span>° MAG · <strong id="hud-grid">---</strong>° UTM</div>
       <div id="hud-utm" class="hud-utm">Esperant senyal GPS...</div>
-      <div id="hud-mag-warn" class="hud-warn hidden">⚠️ Interferència magnètica detectada — allunya't del vehicle</div>
+      <div class="hud-badges">
+        <span id="hud-sensor-badge" class="hud-badge">SENSOR 3D</span>
+        <span id="hud-lock-badge" class="hud-badge hud-badge-lock hidden">🔒 RUMB CONGELAT</span>
+      </div>
+      <div id="hud-mag-warn" class="hud-warn hidden">⚠️ Interferència magnètica detectada — allunya't del vehicle o calibra en 8</div>
     </div>
     <div class="hud-controls">
       <button id="hud-close" class="btn btn-secondary">Cancel·lar</button>
-      <button id="hud-capture" class="btn btn-primary btn-lg">Capturar Visual i Foto</button>
+      <button id="hud-lock" class="btn btn-amber">🔒 Congelar 1,5 s</button>
+      <button id="hud-capture" class="btn btn-primary">Capturar Foto</button>
     </div>
   </div>
 
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script type="module" src="./js/app.js"></script>
 </body>
 </html>
