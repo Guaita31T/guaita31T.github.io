@@ -12,7 +12,7 @@
 export const SUPABASE_CONFIG = {
   // Omple aquests dos camps amb els valors de Supabase -> Project Settings -> API
   url: 'https://ztqkgkmemfmnvjflraao.supabase.co',
-  anonKey: 'https://ztqkgkmemfmnvjflraao.supabase.co/rest/v1/',
+  anonKey: 'sb_publishable_S3eMO8TSdCOOP3hI3b127w_oeJMGGH2',
   photoBucket: 'sightings-photos',
   signedUrlTtlSeconds: 3600
 };
