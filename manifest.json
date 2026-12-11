@@ -1,0 +1,27 @@
+{
+  "name": "Guaita31T — Triangulació Forestal Col·laborativa",
+  "short_name": "Guaita31T",
+  "description": "Sistema PWA de triangulació col·laborativa en temps real de columnes de fum en coordenades ETRS89 UTM 31T.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0F172A",
+  "theme_color": "#C8102E",
+  "lang": "ca",
+  "categories": ["navigation", "utilities", "productivity"],
+  "icons": [
+    {
+      "src": "assets/icons/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "assets/icons/icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

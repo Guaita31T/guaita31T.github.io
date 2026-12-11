@@ -1,0 +1,116 @@
+/**
+ * @fileoverview Service Worker de Guaita31T: App Shell offline i memòria cau de tessel·les ICGC/OSM.
+ * @project Guaita31T
+ * @module sw
+ * @version 1.0.0
+ * @author Lluís Calsina Pipó - Guaita31T
+ * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
+ * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
+ */
+
+const SHELL_CACHE = 'guaita31t-shell-v1.0.0';
+const TILES_CACHE = 'guaita31t-tiles-v1.0.0';
+const MAX_TILES_CACHED = 600;
+
+const APP_SHELL_ASSETS = [
+  './',
+  './index.html',
+  './manifest.json',
+  './assets/icons/icon-192.svg',
+  './assets/icons/icon-512.svg',
+  './css/tokens.css',
+  './css/layout.css',
+  './css/components.css',
+  './css/hud.css',
+  './js/app.js',
+  './js/core/geo-math.js',
+  './js/core/state.js',
+  './js/core/i18n.js',
+  './js/locales/ca.json',
+  './js/data/towers-catalog.js',
+  './js/hardware/geo-sensor.js',
+  './js/hardware/compass-hud.js',
+  './js/map/map-engine.js',
+  './js/map/offline-radar.js',
+  './js/services/storage-offline.js',
+  './js/services/sync-service.js',
+  './js/services/simulator.js',
+  './js/services/export-service.js',
+  './js/ui/coord-view.js',
+  './js/ui/field-view.js',
+  './js/ui/citizen-view.js'
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(SHELL_CACHE).then((cache) => cache.addAll(APP_SHELL_ASSETS))
+  );
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(
+        keys
+          .filter((k) => k !== SHELL_CACHE && k !== TILES_CACHE)
+          .map((k) => caches.delete(k))
+      )
+    )
+  );
+  self.clients.claim();
+});
+
+async function trimTileCache() {
+  const cache = await caches.open(TILES_CACHE);
+  const keys = await cache.keys();
+  if (keys.length > MAX_TILES_CACHED) {
+    const removeCount = keys.length - MAX_TILES_CACHED;
+    await Promise.all(keys.slice(0, removeCount).map((req) => cache.delete(req)));
+  }
+}
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+  const isMapTile =
+    url.hostname.includes('geoserveis.icgc.cat') ||
+    url.hostname.includes('tile.openstreetmap.org');
+
+  if (isMapTile) {
+    event.respondWith(
+      caches.open(TILES_CACHE).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        try {
+          const networkRes = await fetch(request);
+          if (networkRes && networkRes.ok) {
+            cache.put(request, networkRes.clone());
+            trimTileCache();
+          }
+          return networkRes;
+        } catch {
+          return new Response('', { status: 504, statusText: 'Offline Tile' });
+        }
+      })
+    );
+    return;
+  }
+
+  event.respondWith(
+    caches.match(request).then((cached) => {
+      if (cached) return cached;
+      return fetch(request)
+        .then((networkRes) => {
+          if (networkRes && networkRes.ok && url.origin === self.location.origin) {
+            const copy = networkRes.clone();
+            caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy));
+          }
+          return networkRes;
+        })
+        .catch(() => caches.match('./index.html'));
+    })
+  );
+});

@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ca" data-theme="day">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#C8102E" />
+  <meta name="description" content="Guaita31T — Triangulació col·laborativa de columnes de fum en ETRS89 UTM 31T." />
+  <title>Guaita31T · Triangulació Forestal ETRS89 UTM 31T</title>
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./assets/icons/icon-192.svg" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="./css/tokens.css" />
+  <link rel="stylesheet" href="./css/layout.css" />
+  <link rel="stylesheet" href="./css/components.css" />
+  <link rel="stylesheet" href="./css/hud.css" />
+</head>
+<body>
+  <header class="topbar" role="banner">
+    <div class="brand">
+      <span class="brand-badge" aria-hidden="true">31T</span>
+      <div>
+        <h1 class="brand-title">Guaita31T</h1>
+        <p class="brand-sub">ETRS89 UTM 31T · Prevenció d'Incendis</p>
+      </div>
+    </div>
+
+    <nav class="role-tabs" aria-label="Selector de rol operatiu">
+      <button class="role-tab active" data-role="coord">Coordinació</button>
+      <button class="role-tab" data-role="field">Vigilant / PVI</button>
+      <button class="role-tab" data-role="citizen">Ciutadà</button>
+    </nav>
+
+    <div class="topbar-actions">
+      <span id="net-status" class="pill pill-online">En línia</span>
+      <span id="outbox-badge" class="pill pill-warn hidden" title="Visuals pendents de sincronitzar">0 cua</span>
+      <label class="decl-control" title="Declinació magnètica local (Est +)">
+        <span>δ</span>
+        <input id="declination-input" type="number" step="0.1" min="-15" max="15" value="1.9" aria-label="Declinació magnètica en graus" />
+        <span>°</span>
+      </label>
+      <button id="theme-toggle" class="btn btn-ghost" title="Canviar Mode Dia / Mode Nit">Mode Nit</button>
+    </div>
+  </header>
+
+  <main id="app-main" class="app-main">
+    <section id="view-coord" class="view-panel active" aria-label="Tauler de Coordinació"></section>
+    <section id="view-field" class="view-panel" aria-label="Interfície Vigilant i Guaita"></section>
+    <section id="view-citizen" class="view-panel" aria-label="Avís Ciutadà"></section>
+  </main>
+
+  <div id="hud-modal" class="hud-overlay hidden" role="dialog" aria-modal="true" aria-label="Visor tàctic de càmera i brúixola">
+    <video id="hud-video" autoplay playsinline muted></video>
+    <canvas id="hud-canvas" class="hidden"></canvas>
+    <div class="hud-reticle" aria-hidden="true">
+      <div class="hud-cross-h"></div>
+      <div class="hud-cross-v"></div>
+      <div class="hud-ring"></div>
+    </div>
+    <div class="hud-telemetry">
+      <div class="hud-azimuth"><span id="hud-mag">---</span>° MAG · <strong id="hud-grid">---</strong>° UTM</div>
+      <div id="hud-utm" class="hud-utm">Esperant senyal GPS...</div>
+      <div id="hud-mag-warn" class="hud-warn hidden">⚠️ Interferència magnètica detectada — allunya't del vehicle</div>
+    </div>
+    <div class="hud-controls">
+      <button id="hud-close" class="btn btn-secondary">Cancel·lar</button>
+      <button id="hud-capture" class="btn btn-primary btn-lg">Capturar Visual i Foto</button>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
