@@ -1,0 +1,378 @@
+/**
+ * @fileoverview Interfície de Sala de Control / Coordinació: filtratge territorial,
+ * validació/ponderació/descart de visuals, agrupació d'entrades, gestió d'estats i exportació.
+ * @project Guaita31T
+ * @module ui/coord-view
+ * @version 1.0.0
+ * @author Lluís Calsina Pipó - Guaita31T
+ * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
+ * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
+ */
+
+import {
+  state,
+  getFilteredIncidents,
+  getIncidentSightings,
+  getUnassignedSightings,
+  notifyState
+} from '../core/state.js';
+import { formatUtm31T, utmDistanceAndBearing, ROLE_PROFILE } from '../core/geo-math.js';
+import { SECTORS_CATALOG, getAllComarques } from '../data/towers-catalog.js';
+import { syncService } from '../services/sync-service.js';
+import { loadDibaDemoScenarios, injectLiveProfessionalConfirmation } from '../services/simulator.js';
+import {
+  buildRadioWhatsAppSummary,
+  buildMapLinks,
+  exportIncidentJson,
+  exportIncidentCsv,
+  openPrintableReport
+} from '../services/export-service.js';
+import { mapEngine } from '../map/map-engine.js';
+import { showToast } from '../app.js';
+
+let initialized = false;
+let lastRenderedIncidentId = null;
+
+function buildShell(container) {
+  container.innerHTML = `
+    <div class="coord-grid">
+      <aside class="coord-sidebar">
+        <div class="card">
+          <div class="card-title">
+            <span>Incidents actius</span>
+            <button id="btn-new-incident" class="btn btn-primary btn-sm">+ Nou</button>
+          </div>
+          <div class="form-grid" style="margin-bottom:8px;">
+            <select id="filter-sector" aria-label="Filtrar per sector">
+              <option value="ALL">Tots els sectors</option>
+              ${SECTORS_CATALOG.map((s) => `<option value="${s.id}">${s.name}</option>`).join('')}
+            </select>
+            <select id="filter-comarca" aria-label="Filtrar per comarca">
+              <option value="ALL">Totes les comarques</option>
+              ${getAllComarques().map((c) => `<option value="${c}">${c}</option>`).join('')}
+            </select>
+          </div>
+          <div id="coord-incident-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>Visuals pendents d'agrupar</span>
+            <span id="unassigned-count" class="pill pill-warn">0</span>
+          </div>
+          <div id="coord-unassigned-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Mode Simulador DIBA</div>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <button id="btn-load-demo" class="btn btn-forest btn-sm">Carregar 3 Escenaris Demo DIBA</button>
+            <button id="btn-inject-confirm" class="btn btn-amber btn-sm">Simular creuament Torres a l'incident actiu</button>
+          </div>
+        </div>
+      </aside>
+
+      <div class="coord-map-wrap">
+        <div class="map-toolbar">
+          <button class="btn btn-secondary btn-sm" data-layer="icgc_topo">ICGC Topo</button>
+          <button class="btn btn-secondary btn-sm" data-layer="icgc_orto">ICGC Orto</button>
+          <button class="btn btn-secondary btn-sm" data-layer="osm">OSM</button>
+          <button id="btn-toggle-radar" class="btn btn-amber btn-sm">Radar Offline SVG</button>
+        </div>
+        <div id="map-canvas"></div>
+        <div id="offline-radar-canvas" class="hidden"></div>
+      </div>
+
+      <aside class="coord-detail" id="coord-detail-panel"></aside>
+    </div>
+  `;
+
+  document.getElementById('filter-sector').onchange = (e) => {
+    state.activeSectorFilter = e.target.value;
+    notifyState('filter_changed');
+  };
+  document.getElementById('filter-comarca').onchange = (e) => {
+    state.activeComarcaFilter = e.target.value;
+    notifyState('filter_changed');
+  };
+
+  document.getElementById('btn-new-incident').onclick = async () => {
+    const title = prompt('Nom de la nova columna / incident:', 'Nova columna detectada');
+    if (!title) return;
+    const inc = await syncService.pushIncident({
+      title,
+      sectorId: state.activeSectorFilter === 'ALL' ? 'METRO_NORD' : state.activeSectorFilter,
+      comarca: state.activeComarcaFilter === 'ALL' ? 'Vallès Occidental' : state.activeComarcaFilter
+    });
+    state.selectedIncidentId = inc.id;
+    notifyState('incident_created');
+    showToast(`Incident ${inc.code} creat.`);
+  };
+
+  document.getElementById('btn-load-demo').onclick = async () => {
+    await loadDibaDemoScenarios();
+    showToast('Escenaris DIBA carregats (Oficial, Preliminar i Outlier).');
+  };
+
+  document.getElementById('btn-inject-confirm').onclick = async () => {
+    if (!state.selectedIncidentId) return;
+    await injectLiveProfessionalConfirmation(state.selectedIncidentId);
+    showToast('Confirmació de 2 torres injectada: pas automàtic a Triangulació Oficial.');
+  };
+
+  container.querySelectorAll('[data-layer]').forEach((btn) => {
+    btn.onclick = () => mapEngine.setBaseLayer(btn.dataset.layer);
+  });
+
+  document.getElementById('btn-toggle-radar').onclick = () => {
+    const inc = state.incidents.find((i) => i.id === state.selectedIncidentId);
+    const sights = inc ? getIncidentSightings(inc.id) : [];
+    mapEngine.setRadarMode(!mapEngine.radarMode, inc, sights);
+  };
+
+  mapEngine.init('map-canvas', 'offline-radar-canvas');
+  initialized = true;
+}
+
+export function renderCoordView() {
+  const container = document.getElementById('view-coord');
+  if (!container) return;
+  if (!initialized) buildShell(container);
+
+  const incidents = getFilteredIncidents();
+  if (!state.selectedIncidentId || !incidents.some((i) => i.id === state.selectedIncidentId)) {
+    state.selectedIncidentId = incidents[0]?.id || null;
+  }
+
+  const listEl = document.getElementById('coord-incident-list');
+  listEl.innerHTML = incidents.length
+    ? incidents
+        .map((inc) => {
+          const tri = inc.triangulation || {};
+          const badgeClass = tri.isPreliminary ? 'pill-warn' : tri.mode === 'official' ? 'pill-official' : 'pill-danger';
+          const badgeText = tri.isPreliminary ? 'Preliminar' : tri.mode === 'official' ? 'Oficial' : 'Pendent';
+          const itemClass = tri.isPreliminary ? 'preliminary' : tri.mode === 'official' ? 'official' : '';
+          return `
+            <div class="incident-item ${itemClass} ${inc.id === state.selectedIncidentId ? 'selected' : ''}" data-inc-id="${inc.id}">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <strong>${inc.code}</strong>
+                <span class="pill ${badgeClass}">${badgeText}</span>
+              </div>
+              <div style="font-weight:700;font-size:0.86rem;">${inc.title}</div>
+              <div style="font-size:0.75rem;color:var(--text-muted);">${inc.comarca} · Estat: ${inc.status}</div>
+            </div>`;
+        })
+        .join('')
+    : '<p style="font-size:0.82rem;color:var(--text-muted);">Cap incident amb aquest filtre.</p>';
+
+  listEl.querySelectorAll('[data-inc-id]').forEach((el) => {
+    el.onclick = () => {
+      state.selectedIncidentId = el.dataset.incId;
+      notifyState('select_incident');
+    };
+  });
+
+  const unassigned = getUnassignedSightings();
+  document.getElementById('unassigned-count').textContent = String(unassigned.length);
+  const unEl = document.getElementById('coord-unassigned-list');
+  unEl.innerHTML = unassigned.length
+    ? unassigned
+        .map(
+          (s) => `
+          <div class="sighting-card pending">
+            <div><strong>${s.observer_callsign}</strong> · ${s.azimuth_grid_deg.toFixed(1)}° UTM</div>
+            <div style="font-size:0.74rem;color:var(--text-muted);">${s.smoke_cant?.alineacions || 'Sense observacions'}</div>
+            <button class="btn btn-forest btn-sm" data-assign-sight="${s.id}" ${!state.selectedIncidentId ? 'disabled' : ''}>
+              Assignar a l'incident seleccionat
+            </button>
+          </div>`
+        )
+        .join('')
+    : '<span style="font-size:0.78rem;color:var(--text-muted);">Cap visual pendent d’agrupació.</span>';
+
+  unEl.querySelectorAll('[data-assign-sight]').forEach((btn) => {
+    btn.onclick = async () => {
+      const s = state.sightings.find((x) => x.id === btn.dataset.assignSight);
+      if (!s || !state.selectedIncidentId) return;
+      await syncService.applySightingLocal({ ...s, incident_id: state.selectedIncidentId });
+      showToast(`Visual ${s.observer_callsign} agrupada a l'incident.`);
+    };
+  });
+
+  const selected = state.incidents.find((i) => i.id === state.selectedIncidentId) || null;
+  const sightings = selected ? getIncidentSightings(selected.id) : [];
+  const shouldFit = selected && selected.id !== lastRenderedIncidentId;
+  lastRenderedIncidentId = selected?.id || null;
+  mapEngine.renderIncident(selected, sightings, shouldFit);
+
+  renderDetailPanel(selected, sightings);
+}
+
+function renderDetailPanel(inc, sightings) {
+  const detailEl = document.getElementById('coord-detail-panel');
+  if (!inc) {
+    detailEl.innerHTML = '<div class="card">Selecciona o crea un incident per operar.</div>';
+    return;
+  }
+
+  const tri = inc.triangulation || {};
+  const links = buildMapLinks(inc.calc_lat, inc.calc_lon, inc.calc_utm_x, inc.calc_utm_y);
+
+  const alertsHtml = [
+    tri.isPreliminary
+      ? `<div class="banner-alert banner-prelim">⚠️ TRIANGULACIÓ PRELIMINAR (NO CONFIRMADA): calculada només amb avisos ciutadans. En entrar una visual professional o validar-les, passarà a Oficial.</div>`
+      : '',
+    inc.gdop_warning
+      ? `<div class="banner-alert banner-gdop">⚠️ GEOMETRIA DESFAVORABLE (GDOP): angle de tall ${inc.max_cut_angle_deg.toFixed(1)}° (&lt; 15°). Demana una visual creuada.</div>`
+      : '',
+    tri.mode === 'official_divergent'
+      ? `<div class="banner-alert banner-gdop">⚠️ VISUALS DIVERGENTS: els raigs no es creuen davant dels observadors.</div>`
+      : ''
+  ].join('');
+
+  const distRows = tri.converged
+    ? sightings
+        .filter((s) => s.validation_status !== 'descartada')
+        .map((s) => {
+          const { distanceM, bearingDeg } = utmDistanceAndBearing(
+            s.origin_utm_x,
+            s.origin_utm_y,
+            inc.calc_utm_x,
+            inc.calc_utm_y
+          );
+          return `<tr>
+            <td><strong>${s.observer_callsign}</strong></td>
+            <td>${(distanceM / 1000).toFixed(2)} km</td>
+            <td>${s.azimuth_grid_deg.toFixed(1)}° / ${bearingDeg.toFixed(1)}°</td>
+            <td>${s.angular_residual_deg != null ? `${s.angular_residual_deg}°` : '—'}</td>
+          </tr>`;
+        })
+        .join('')
+    : '';
+
+  detailEl.innerHTML = `
+    ${alertsHtml}
+    <div class="card">
+      <div class="card-title">
+        <span>${inc.code}</span>
+        <span class="pill ${tri.isPreliminary ? 'pill-warn' : 'pill-official'}">${tri.isPreliminary ? 'PRELIMINAR' : 'OFICIAL'}</span>
+      </div>
+      <div style="font-weight:800;margin-bottom:8px;">${inc.title}</div>
+
+      <div class="utm-box">${tri.converged ? formatUtm31T(inc.calc_utm_x, inc.calc_utm_y) : 'Sense intersecció calculable'}</div>
+      ${
+        tri.converged
+          ? `<div style="font-size:0.78rem;color:var(--text-muted);margin:6px 0;">
+               Incertesa 95%: <strong>±${inc.uncertainty_radius_m} m</strong> (El·lipse ${inc.error_ellipse.semiMajorM}×${inc.error_ellipse.semiMinorM} m) · Tall: <strong>${inc.max_cut_angle_deg.toFixed(1)}°</strong>
+             </div>`
+          : ''
+      }
+
+      <div class="form-grid" style="margin-top:8px;">
+        <label class="field-lbl">Estat incident
+          <select id="inc-status">
+            ${['detectat', 'en_verificacio', 'confirmat', 'falsa_alarma', 'tancat']
+              .map((st) => `<option value="${st}" ${inc.status === st ? 'selected' : ''}>${st}</option>`)
+              .join('')}
+          </select>
+        </label>
+        <label class="field-lbl">Unitat confirmació
+          <input id="inc-unit" type="text" value="${inc.assigned_unit || ''}" placeholder="Ex. PVI-MN-04" />
+        </label>
+      </div>
+
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;">
+        <button id="exp-radio" class="btn btn-primary btn-sm">Copiar Ràdio/WA</button>
+        ${tri.converged ? `<a class="btn btn-forest btn-sm" href="${links.icgcVissir}" target="_blank" rel="noopener">ICGC</a>` : ''}
+        ${tri.converged ? `<a class="btn btn-secondary btn-sm" href="${links.googleMaps}" target="_blank" rel="noopener">Maps</a>` : ''}
+        <button id="exp-csv" class="btn btn-secondary btn-sm">CSV</button>
+        <button id="exp-json" class="btn btn-secondary btn-sm">JSON</button>
+        <button id="exp-print" class="btn btn-secondary btn-sm">Informe</button>
+      </div>
+    </div>
+
+    ${
+      tri.converged
+        ? `<div class="card">
+             <div class="card-title">Distàncies i residus angulars</div>
+             <table class="data-table">
+               <thead><tr><th>Unitat</th><th>Dist.</th><th>Rumb / Real</th><th>Residu</th></tr></thead>
+               <tbody>${distRows}</tbody>
+             </table>
+           </div>`
+        : ''
+    }
+
+    <div class="card">
+      <div class="card-title">Visuals associades (${sightings.length})</div>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        ${sightings.map((s) => renderSightingCard(s)).join('')}
+      </div>
+    </div>
+  `;
+
+  document.getElementById('inc-status').onchange = (e) =>
+    syncService.applyIncidentLocal({ ...inc, status: e.target.value });
+  document.getElementById('inc-unit').onchange = (e) =>
+    syncService.applyIncidentLocal({ ...inc, assigned_unit: e.target.value.trim() });
+
+  document.getElementById('exp-radio').onclick = async () => {
+    const txt = buildRadioWhatsAppSummary(inc, sightings);
+    await navigator.clipboard?.writeText(txt).catch(() => {});
+    showToast('Fitxa estructurada copiada al porta-retalls.');
+  };
+  document.getElementById('exp-csv').onclick = () => exportIncidentCsv(inc, sightings);
+  document.getElementById('exp-json').onclick = () => exportIncidentJson(inc, sightings);
+  document.getElementById('exp-print').onclick = () => openPrintableReport(inc, sightings);
+
+  detailEl.querySelectorAll('[data-sight-action]').forEach((btn) => {
+    btn.onclick = async () => {
+      const s = state.sightings.find((x) => x.id === btn.dataset.sightId);
+      if (!s) return;
+      const act = btn.dataset.sightAction;
+      if (act === 'validate') await syncService.applySightingLocal({ ...s, validation_status: 'validada' });
+      if (act === 'discard') await syncService.applySightingLocal({ ...s, validation_status: 'descartada' });
+      if (act === 'force') await syncService.applySightingLocal({ ...s, force_include: !s.force_include });
+    };
+  });
+
+  detailEl.querySelectorAll('[data-weight-id]').forEach((sel) => {
+    sel.onchange = async () => {
+      const s = state.sightings.find((x) => x.id === sel.dataset.weightId);
+      if (!s) return;
+      await syncService.applySightingLocal({ ...s, weight_multiplier: Number(sel.value) });
+    };
+  });
+}
+
+function renderSightingCard(s) {
+  const profile = ROLE_PROFILE[s.observer_role] || ROLE_PROFILE.pvi;
+  const cant = s.smoke_cant || {};
+  const cantSummary = [cant.color, cant.evolucio, cant.forma, cant.ventDir ? `vent→${cant.ventDir}` : '', cant.densitat, cant.tipusAparent]
+    .filter(Boolean)
+    .join(' · ');
+
+  return `
+    <div class="sighting-card ${s.is_outlier ? 'outlier' : ''} ${s.validation_status === 'pendent' ? 'pending' : ''}">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+        <strong>${s.observer_callsign} <span style="font-weight:500;color:var(--text-muted);">(${profile.label})</span></strong>
+        <span class="pill ${s.is_outlier ? 'pill-danger' : s.validation_status === 'validada' ? 'pill-official' : 'pill-warn'}">
+          ${s.is_outlier ? 'OUTLIER' : s.validation_status}
+        </span>
+      </div>
+      <div>Rumb: <strong>${s.azimuth_grid_deg.toFixed(1)}° UTM</strong> (${s.azimuth_magnetic_deg}° MAG) · GPS ±${s.gps_accuracy_m} m</div>
+      ${cantSummary ? `<div style="color:var(--text-muted);">${cantSummary}</div>` : ''}
+      ${cant.alineacions ? `<div style="font-style:italic;">“${cant.alineacions}”</div>` : ''}
+      ${s.photo_data ? `<img class="photo-thumb" src="${s.photo_data}" alt="Foto columna capturada per ${s.observer_callsign}" />` : ''}
+      <div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:4px;">
+        ${s.validation_status !== 'validada' ? `<button class="btn btn-forest btn-sm" data-sight-action="validate" data-sight-id="${s.id}">Validar</button>` : ''}
+        ${s.validation_status !== 'descartada' ? `<button class="btn btn-secondary btn-sm" data-sight-action="discard" data-sight-id="${s.id}">Descartar</button>` : ''}
+        ${s.is_outlier ? `<button class="btn btn-amber btn-sm" data-sight-action="force" data-sight-id="${s.id}">Forçar inclusió</button>` : ''}
+        <select data-weight-id="${s.id}" aria-label="Pes estadístic" style="padding:4px 6px;font-size:0.75rem;">
+          ${[0.25, 0.5, 1.0, 1.5, 2.0]
+            .map((w) => `<option value="${w}" ${Number(s.weight_multiplier) === w ? 'selected' : ''}>Pes ×${w}</option>`)
+            .join('')}
+        </select>
+      </div>
+    </div>`;
+}

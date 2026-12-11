@@ -1,0 +1,39 @@
+{
+  "app": {
+    "title": "Guaita31T",
+    "subtitle": "Triangulació Col·laborativa de Columnes de Fum · ETRS89 UTM 31T",
+    "online": "En línia",
+    "offline": "Sense cobertura (Mode Local)",
+    "nightMode": "Mode Nit",
+    "dayMode": "Mode Dia",
+    "simulatorMode": "Mode Simulador DIBA"
+  },
+  "roles": {
+    "coord": "Coordinació / CeCor",
+    "field": "Vigilant / Professional",
+    "citizen": "Avís Ciutadà"
+  },
+  "status": {
+    "detectat": "Detectat",
+    "en_verificacio": "En verificació",
+    "confirmat": "Confirmat",
+    "falsa_alarma": "Falsa alarma",
+    "tancat": "Tancat"
+  },
+  "triangulation": {
+    "official": "Triangulació Oficial",
+    "officialSingle": "Visual oficial única (pendent de creuament)",
+    "preliminary": "TRIANGULACIÓ PRELIMINAR (NO CONFIRMADA)",
+    "none": "Sense intersecció calculable",
+    "gdopWarning": "Geometria desfavorable (angle de tall inferior a 15°)",
+    "divergentWarning": "Visuals divergents: no s'intersequen davant dels observadors",
+    "outlierAlert": "Visual discrepant exclosa automàticament (Outlier)"
+  },
+  "citizen": {
+    "emergency112": "EMERGÈNCIA IMMINENT? TRUCA SEMPRE PRIMER AL 112",
+    "step1": "1. Permís GPS",
+    "step2": "2. Apunta al fum",
+    "step3": "3. Envia l'avís",
+    "rateLimit": "Has enviat un avís fa poc. Espera uns segons abans d'enviar-ne un altre."
+  }
+}

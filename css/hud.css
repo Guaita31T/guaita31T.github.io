@@ -1,0 +1,78 @@
+.compass-dial {
+  position: relative;
+  width: 168px;
+  height: 168px;
+  margin: 4px auto;
+  border-radius: 50%;
+  border: 4px solid var(--forest-green);
+  background: var(--surface-alt);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.compass-ring {
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  border: 1.5px dashed var(--border);
+  transition: transform 0.12s linear;
+}
+.compass-n { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); font-weight: 900; color: var(--brand-red); font-size: 0.85rem; }
+.compass-needle {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 8px solid transparent;
+  border-right: 8px solid transparent;
+  border-top: 14px solid var(--brand-red);
+}
+.compass-readout { text-align: center; }
+.compass-deg { font-size: 1.85rem; font-weight: 900; line-height: 1; }
+.compass-sub { font-size: 0.72rem; color: var(--text-muted); font-weight: 700; }
+
+.hud-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  background: #000000;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+#hud-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+.hud-reticle {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.hud-ring { width: 120px; height: 120px; border: 2px solid #F59E0B; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,0.6); }
+.hud-cross-h { position: absolute; width: 180px; height: 2px; background: rgba(245, 158, 11, 0.85); }
+.hud-cross-v { position: absolute; height: 180px; width: 2px; background: rgba(245, 158, 11, 0.85); }
+
+.hud-telemetry {
+  position: relative;
+  z-index: 2;
+  background: linear-gradient(to bottom, rgba(15, 23, 42, 0.88), transparent);
+  color: #FFFFFF;
+  padding: 16px;
+  text-align: center;
+}
+.hud-azimuth { font-size: 1.35rem; font-family: ui-monospace, monospace; }
+.hud-utm { font-size: 0.85rem; opacity: 0.92; margin-top: 4px; font-family: ui-monospace, monospace; }
+.hud-warn { margin-top: 8px; background: #DC2626; color: #FFFFFF; padding: 6px 10px; border-radius: 6px; font-weight: 800; font-size: 0.82rem; }
+
+.hud-controls {
+  position: relative;
+  z-index: 2;
+  padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
+  background: linear-gradient(to top, rgba(15, 23, 42, 0.92), transparent);
+  display: flex;
+  gap: 10px;
+}

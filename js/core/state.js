@@ -1,0 +1,113 @@
+/**
+ * @fileoverview Store reactiu pub/sub per a incidents, visuals, filtres territorials i configuració.
+ * @project Guaita31T
+ * @module core/state
+ * @version 1.0.0
+ * @author Lluís Calsina Pipó - Guaita31T
+ * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
+ * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
+ */
+
+import { DEFAULT_DECLINATION_DEG, resolveIncidentTriangulation } from './geo-math.js';
+
+const listeners = new Set();
+
+export const state = {
+  role: 'coord',
+  theme: 'day',
+  online: navigator.onLine,
+  declinationDeg: DEFAULT_DECLINATION_DEG,
+  activeSectorFilter: 'ALL',
+  activeComarcaFilter: 'ALL',
+  selectedIncidentId: null,
+  incidents: [],
+  sightings: [],
+  offlineQueueCount: 0,
+  fieldProfile: {
+    callsign: 'PVI-MN-04',
+    observerRole: 'pvi',
+    towerId: null,
+    sectorId: 'METRO_NORD'
+  }
+};
+
+export function subscribeState(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function notifyState(reason = 'update') {
+  for (const fn of listeners) {
+    try {
+      fn(state, reason);
+    } catch (err) {
+      console.error('[state] Error en subscriptor:', err);
+    }
+  }
+}
+
+export function getIncidentSightings(incidentId) {
+  return state.sightings.filter((s) => s.incident_id === incidentId);
+}
+
+export function getUnassignedSightings() {
+  return state.sightings.filter((s) => !s.incident_id);
+}
+
+export function recomputeAllTriangulations() {
+  for (const inc of state.incidents) {
+    const relSightings = getIncidentSightings(inc.id);
+    const result = resolveIncidentTriangulation(relSightings);
+    inc.triangulation = result;
+
+    const outlierSet = new Set(result.outlierIds || []);
+    for (const s of relSightings) {
+      s.is_outlier = outlierSet.has(s.id);
+      s.angular_residual_deg =
+        result.residuals && result.residuals[s.id] != null ? result.residuals[s.id] : null;
+    }
+
+    if (result.converged) {
+      inc.calc_utm_x = result.utmX;
+      inc.calc_utm_y = result.utmY;
+      inc.calc_lat = result.lat;
+      inc.calc_lon = result.lon;
+      inc.uncertainty_radius_m = result.uncertaintyRadiusM;
+      inc.error_ellipse = result.errorEllipse;
+      inc.max_cut_angle_deg = result.maxCutAngleDeg;
+      inc.gdop_warning = result.gdopWarning;
+    } else {
+      inc.calc_utm_x = null;
+      inc.calc_utm_y = null;
+      inc.calc_lat = null;
+      inc.calc_lon = null;
+      inc.uncertainty_radius_m = null;
+      inc.error_ellipse = null;
+      inc.max_cut_angle_deg = null;
+      inc.gdop_warning = false;
+    }
+  }
+}
+
+export function getFilteredIncidents() {
+  return state.incidents.filter((inc) => {
+    if (state.activeSectorFilter !== 'ALL' && inc.sectorId !== state.activeSectorFilter) {
+      return false;
+    }
+    if (state.activeComarcaFilter !== 'ALL' && inc.comarca !== state.activeComarcaFilter) {
+      return false;
+    }
+    return true;
+  });
+}
+
+export function generateUuid() {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
