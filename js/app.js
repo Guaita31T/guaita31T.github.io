@@ -3,7 +3,7 @@
  * gestió de rols, Mode Dia/Nit, autenticació Supabase i sincronització automàtica offline.
  * @project Guaita31T
  * @module app
- * @version 2.0.0
+ * @version 2.1.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -100,16 +100,7 @@ async function bootstrap() {
     applyTheme(state.theme === 'day' ? 'night' : 'day');
   };
 
-  const declInput = document.getElementById('declination-input');
-  declInput.onchange = (e) => {
-    const val = Number(e.target.value);
-    if (!Number.isNaN(val)) {
-      state.declinationDeg = val;
-      offlineStorage.saveMeta('declinationDeg', val);
-      notifyState('declination_changed');
-      showToast(`Declinació magnètica actualitzada a ${val.toFixed(1)}°.`);
-    }
-  };
+
 
   window.addEventListener('online', async () => {
     state.online = true;
@@ -128,7 +119,6 @@ async function bootstrap() {
 
   await syncService.bootstrap();
   applyTheme(state.theme);
-  declInput.value = String(state.declinationDeg);
   refreshAuthButton();
 
   if (syncService.mode === 'simulator' && state.incidents.length === 0) {
