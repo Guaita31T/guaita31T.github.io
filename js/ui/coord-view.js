@@ -3,7 +3,7 @@
  * validació/ponderació/descart de visuals, agrupació d'entrades, gestió d'estats i exportació.
  * @project Guaita31T
  * @module ui/coord-view
- * @version 1.0.0
+ * @version 2.0.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -19,6 +19,8 @@ import {
 import { formatUtm31T, utmDistanceAndBearing, ROLE_PROFILE } from '../core/geo-math.js';
 import { SECTORS_CATALOG, getAllComarques } from '../data/towers-catalog.js';
 import { syncService } from '../services/sync-service.js';
+import { authService } from '../services/auth-service.js';
+import { openAuthModal } from './auth-modal.js';
 import { loadDibaDemoScenarios, injectLiveProfessionalConfirmation } from '../services/simulator.js';
 import {
   buildRadioWhatsAppSummary,
@@ -34,6 +36,7 @@ let initialized = false;
 let lastRenderedIncidentId = null;
 
 function buildShell(container) {
+  const isSim = syncService.mode === 'simulator';
   container.innerHTML = `
     <div class="coord-grid">
       <aside class="coord-sidebar">
@@ -63,12 +66,20 @@ function buildShell(container) {
           <div id="coord-unassigned-list" style="display:flex;flex-direction:column;gap:6px;"></div>
         </div>
 
-        <div class="card">
-          <div class="card-title">Mode Simulador DIBA</div>
-          <div style="display:flex;flex-direction:column;gap:6px;">
-            <button id="btn-load-demo" class="btn btn-forest btn-sm">Carregar 3 Escenaris Demo DIBA</button>
-            <button id="btn-inject-confirm" class="btn btn-amber btn-sm">Simular creuament Torres a l'incident actiu</button>
-          </div>
+        <div class="card" id="coord-backend-card">
+          ${
+            isSim
+              ? `<div class="card-title">Mode Simulador DIBA</div>
+                 <div style="display:flex;flex-direction:column;gap:6px;">
+                   <button id="btn-load-demo" class="btn btn-forest btn-sm">Carregar 3 Escenaris Demo DIBA</button>
+                   <button id="btn-inject-confirm" class="btn btn-amber btn-sm">Simular creuament Torres a l'incident actiu</button>
+                 </div>`
+              : `<div class="card-title">Supabase Realtime · RLS</div>
+                 <p style="font-size:0.78rem;color:var(--text-muted);margin:0 0 8px 0;">
+                   Mode producció multi-dispositiu amb auditoria SQL i Storage privat.
+                 </p>
+                 <button id="btn-open-auth" class="btn btn-forest btn-sm" style="width:100%;">Gestionar sessió professional</button>`
+          }
         </div>
       </aside>
 
@@ -97,28 +108,45 @@ function buildShell(container) {
   };
 
   document.getElementById('btn-new-incident').onclick = async () => {
+    if (syncService.mode === 'supabase' && !authService.isAuthenticatedStaff()) {
+      openAuthModal();
+      return;
+    }
     const title = prompt('Nom de la nova columna / incident:', 'Nova columna detectada');
     if (!title) return;
-    const inc = await syncService.pushIncident({
-      title,
-      sectorId: state.activeSectorFilter === 'ALL' ? 'METRO_NORD' : state.activeSectorFilter,
-      comarca: state.activeComarcaFilter === 'ALL' ? 'Vallès Occidental' : state.activeComarcaFilter
-    });
-    state.selectedIncidentId = inc.id;
-    notifyState('incident_created');
-    showToast(`Incident ${inc.code} creat.`);
+    try {
+      const inc = await syncService.pushIncident({
+        title,
+        sectorId: state.activeSectorFilter === 'ALL' ? 'METRO_NORD' : state.activeSectorFilter,
+        comarca: state.activeComarcaFilter === 'ALL' ? 'Vallès Occidental' : state.activeComarcaFilter
+      });
+      state.selectedIncidentId = inc.id;
+      notifyState('incident_created');
+      showToast(`Incident ${inc.code} creat.`);
+    } catch (err) {
+      showToast(`No s'ha pogut crear l'incident: ${err.message}`);
+    }
   };
 
-  document.getElementById('btn-load-demo').onclick = async () => {
-    await loadDibaDemoScenarios();
-    showToast('Escenaris DIBA carregats (Oficial, Preliminar i Outlier).');
-  };
+  const btnDemo = document.getElementById('btn-load-demo');
+  if (btnDemo) {
+    btnDemo.onclick = async () => {
+      await loadDibaDemoScenarios();
+      showToast('Escenaris DIBA carregats (Oficial, Preliminar i Outlier).');
+    };
+  }
 
-  document.getElementById('btn-inject-confirm').onclick = async () => {
-    if (!state.selectedIncidentId) return;
-    await injectLiveProfessionalConfirmation(state.selectedIncidentId);
-    showToast('Confirmació de 2 torres injectada: pas automàtic a Triangulació Oficial.');
-  };
+  const btnInject = document.getElementById('btn-inject-confirm');
+  if (btnInject) {
+    btnInject.onclick = async () => {
+      if (!state.selectedIncidentId) return;
+      await injectLiveProfessionalConfirmation(state.selectedIncidentId);
+      showToast('Confirmació de 2 torres injectada: pas automàtic a Triangulació Oficial.');
+    };
+  }
+
+  const btnAuth = document.getElementById('btn-open-auth');
+  if (btnAuth) btnAuth.onclick = () => openAuthModal();
 
   container.querySelectorAll('[data-layer]').forEach((btn) => {
     btn.onclick = () => mapEngine.setBaseLayer(btn.dataset.layer);
@@ -163,7 +191,11 @@ export function renderCoordView() {
             </div>`;
         })
         .join('')
-    : '<p style="font-size:0.82rem;color:var(--text-muted);">Cap incident amb aquest filtre.</p>';
+    : `<p style="font-size:0.82rem;color:var(--text-muted);">${
+        syncService.mode === 'supabase' && !authService.isAuthenticatedStaff()
+          ? 'Inicia sessió professional per carregar la Sala de Control.'
+          : 'Cap incident amb aquest filtre.'
+      }</p>`;
 
   listEl.querySelectorAll('[data-inc-id]').forEach((el) => {
     el.onclick = () => {

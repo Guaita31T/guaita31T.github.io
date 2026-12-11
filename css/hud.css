@@ -15,7 +15,7 @@
   inset: 6px;
   border-radius: 50%;
   border: 1.5px dashed var(--border);
-  transition: transform 0.12s linear;
+  transition: transform 0.1s linear;
 }
 .compass-n { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); font-weight: 900; color: var(--brand-red); font-size: 0.85rem; }
 .compass-needle {
@@ -32,6 +32,7 @@
 .compass-readout { text-align: center; }
 .compass-deg { font-size: 1.85rem; font-weight: 900; line-height: 1; }
 .compass-sub { font-size: 0.72rem; color: var(--text-muted); font-weight: 700; }
+.compass-meta { text-align: center; font-size: 0.75rem; color: var(--text-muted); font-weight: 700; margin-top: 6px; }
 
 .hud-overlay {
   position: fixed;
@@ -52,27 +53,61 @@
   align-items: center;
   justify-content: center;
 }
-.hud-ring { width: 120px; height: 120px; border: 2px solid #F59E0B; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,0.6); }
-.hud-cross-h { position: absolute; width: 180px; height: 2px; background: rgba(245, 158, 11, 0.85); }
-.hud-cross-v { position: absolute; height: 180px; width: 2px; background: rgba(245, 158, 11, 0.85); }
+.hud-ring {
+  width: 120px;
+  height: 120px;
+  border: 2.5px solid #F59E0B;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.65);
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+.hud-cross-h { position: absolute; width: 180px; height: 2px; background: rgba(245, 158, 11, 0.88); transition: background-color 0.2s ease; }
+.hud-cross-v { position: absolute; height: 180px; width: 2px; background: rgba(245, 158, 11, 0.88); transition: background-color 0.2s ease; }
+
+.hud-reticle.sampling .hud-ring { border-color: #38BDF8; transform: scale(0.92); }
+.hud-reticle.sampling .hud-cross-h,
+.hud-reticle.sampling .hud-cross-v { background: rgba(56, 189, 248, 0.9); }
+
+.hud-reticle.locked .hud-ring { border-color: #22C55E; border-width: 3px; transform: scale(0.86); }
+.hud-reticle.locked .hud-cross-h,
+.hud-reticle.locked .hud-cross-v { background: rgba(34, 197, 94, 0.95); }
 
 .hud-telemetry {
   position: relative;
   z-index: 2;
-  background: linear-gradient(to bottom, rgba(15, 23, 42, 0.88), transparent);
+  background: linear-gradient(to bottom, rgba(15, 23, 42, 0.9), transparent);
   color: #FFFFFF;
   padding: 16px;
   text-align: center;
 }
 .hud-azimuth { font-size: 1.35rem; font-family: ui-monospace, monospace; }
-.hud-utm { font-size: 0.85rem; opacity: 0.92; margin-top: 4px; font-family: ui-monospace, monospace; }
-.hud-warn { margin-top: 8px; background: #DC2626; color: #FFFFFF; padding: 6px 10px; border-radius: 6px; font-weight: 800; font-size: 0.82rem; }
+.hud-utm { font-size: 0.82rem; opacity: 0.92; margin-top: 4px; font-family: ui-monospace, monospace; }
+.hud-badges { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.hud-badge {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #E2E8F0;
+  letter-spacing: 0.03em;
+}
+.hud-badge-lock {
+  background: rgba(22, 163, 74, 0.92);
+  border-color: #86EFAC;
+  color: #FFFFFF;
+}
+.hud-warn { margin-top: 8px; background: #DC2626; color: #FFFFFF; padding: 6px 10px; border-radius: 6px; font-weight: 800; font-size: 0.8rem; }
 
 .hud-controls {
   position: relative;
   z-index: 2;
-  padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
-  background: linear-gradient(to top, rgba(15, 23, 42, 0.92), transparent);
-  display: flex;
-  gap: 10px;
+  padding: 16px 14px calc(18px + env(safe-area-inset-bottom));
+  background: linear-gradient(to top, rgba(15, 23, 42, 0.94), transparent);
+  display: grid;
+  grid-template-columns: auto 1fr 1.15fr;
+  gap: 8px;
 }
+.hud-controls .btn { padding: 12px 10px; font-size: 0.88rem; }

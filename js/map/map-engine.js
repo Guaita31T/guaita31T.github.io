@@ -3,7 +3,7 @@
  * OpenStreetMap, catàleg de torres, raigs amb con d'error angular i el·lipse d'incertesa 95%.
  * @project Guaita31T
  * @module map/map-engine
- * @version 1.0.0
+ * @version 2.0.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).

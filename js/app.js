@@ -1,9 +1,9 @@
 /**
  * @fileoverview Orquestrador principal de la PWA Guaita31T: registre Service Worker,
- * gestió de rols, Mode Dia/Nit, declinació magnètica i sincronització automàtica offline.
+ * gestió de rols, Mode Dia/Nit, autenticació Supabase i sincronització automàtica offline.
  * @project Guaita31T
  * @module app
- * @version 1.0.0
+ * @version 2.0.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -13,7 +13,9 @@ import { initI18n } from './core/i18n.js';
 import { state, subscribeState, notifyState } from './core/state.js';
 import { offlineStorage } from './services/storage-offline.js';
 import { syncService } from './services/sync-service.js';
+import { authService } from './services/auth-service.js';
 import { loadDibaDemoScenarios } from './services/simulator.js';
+import { openAuthModal } from './ui/auth-modal.js';
 import { renderCoordView } from './ui/coord-view.js';
 import { renderFieldView } from './ui/field-view.js';
 import { renderCitizenView } from './ui/citizen-view.js';
@@ -49,6 +51,19 @@ function updateNetworkIndicators() {
   }
 }
 
+function refreshAuthButton() {
+  const authBtn = document.getElementById('auth-btn');
+  if (!authBtn) return;
+  if (syncService.mode === 'simulator') {
+    authBtn.textContent = 'Simulador DIBA';
+    authBtn.onclick = () =>
+      showToast('Mode Simulador actiu. Omple js/config/supabase-config.js per activar Supabase Live.');
+  } else {
+    authBtn.textContent = authService.profile ? authService.profile.callsign : 'Accés Staff';
+    authBtn.onclick = () => openAuthModal();
+  }
+}
+
 function switchRole(role) {
   state.role = role;
   document.querySelectorAll('.role-tab').forEach((btn) => {
@@ -62,6 +77,7 @@ function switchRole(role) {
 
 function renderActiveView() {
   updateNetworkIndicators();
+  refreshAuthButton();
   if (state.role === 'coord') renderCoordView();
   if (state.role === 'field') renderFieldView();
   if (state.role === 'citizen') renderCitizenView();
@@ -113,8 +129,9 @@ async function bootstrap() {
   await syncService.bootstrap();
   applyTheme(state.theme);
   declInput.value = String(state.declinationDeg);
+  refreshAuthButton();
 
-  if (state.incidents.length === 0) {
+  if (syncService.mode === 'simulator' && state.incidents.length === 0) {
     await loadDibaDemoScenarios();
   }
 

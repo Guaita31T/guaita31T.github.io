@@ -3,7 +3,7 @@
  * captura HUD i límit anti-spam per dispositiu. Les visuals entren com a 'pendent'.
  * @project Guaita31T
  * @module ui/citizen-view
- * @version 1.0.0
+ * @version 2.0.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -131,31 +131,35 @@ export function renderCitizenView() {
     const tag = `CIUTADA-${String(Math.floor(100 + Math.random() * 900))}`;
 
     const activeInc = state.incidents.find((i) => i.id === state.selectedIncidentId);
-    const targetIncId = activeInc ? activeInc.id : null;
+    const targetIncId = syncService.mode === 'simulator' && activeInc ? activeInc.id : null;
 
-    await syncService.pushSighting({
-      incident_id: targetIncId,
-      observer_callsign: tag,
-      observer_role: 'citizen',
-      origin_lat: cDraft.lat,
-      origin_lon: cDraft.lon,
-      origin_utm_x: utm.utmX,
-      origin_utm_y: utm.utmY,
-      gps_accuracy_m: cDraft.acc,
-      azimuth_magnetic_deg: Number(cDraft.magDeg.toFixed(1)),
-      declination_deg: state.declinationDeg,
-      convergence_deg: Number(convergenceDeg.toFixed(2)),
-      azimuth_grid_deg: Number(gridDeg.toFixed(1)),
-      angular_sigma_deg: 6.0,
-      validation_status: 'pendent',
-      smoke_cant: { alineacions: cDraft.notes || 'Avís ciutadà geolocalitzat' },
-      photo_data: cDraft.photoData
-    });
+    try {
+      await syncService.pushSighting({
+        incident_id: targetIncId,
+        observer_callsign: tag,
+        observer_role: 'citizen',
+        origin_lat: cDraft.lat,
+        origin_lon: cDraft.lon,
+        origin_utm_x: utm.utmX,
+        origin_utm_y: utm.utmY,
+        gps_accuracy_m: cDraft.acc,
+        azimuth_magnetic_deg: Number(cDraft.magDeg.toFixed(1)),
+        declination_deg: state.declinationDeg,
+        convergence_deg: Number(convergenceDeg.toFixed(2)),
+        azimuth_grid_deg: Number(gridDeg.toFixed(1)),
+        angular_sigma_deg: 6.0,
+        validation_status: 'pendent',
+        smoke_cant: { alineacions: cDraft.notes || 'Avís ciutadà geolocalitzat' },
+        photo_data: cDraft.photoData
+      });
 
-    localStorage.setItem(LAST_SEND_KEY, String(Date.now()));
-    cDraft.photoData = null;
-    cDraft.notes = '';
-    renderCitizenView();
-    showToast('Gràcies! Avís enviat a Prevenció (Pendent de validació).');
+      localStorage.setItem(LAST_SEND_KEY, String(Date.now()));
+      cDraft.photoData = null;
+      cDraft.notes = '';
+      renderCitizenView();
+      showToast('Gràcies! Avís enviat a Prevenció (Pendent de validació).');
+    } catch (err) {
+      showToast(err.message || "Error en enviar l'avís ciutadà.");
+    }
   };
 }

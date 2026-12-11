@@ -3,7 +3,7 @@
  * província de Barcelona (ETRS89 UTM 31T) i estructura del "Cant de columna" PVI.
  * @project Guaita31T
  * @module data/towers-catalog
- * @version 1.0.0
+ * @version 2.0.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).

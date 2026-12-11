@@ -3,7 +3,7 @@
  * captura GPS/Torre, brúixola tàctica + visor HUD i protocol "Cant de columna" amb píndoles.
  * @project Guaita31T
  * @module ui/field-view
- * @version 1.0.0
+ * @version 2.1.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -20,6 +20,8 @@ import { TOWERS_CATALOG, getTowerById, SMOKE_CANT_OPTIONS } from '../data/towers
 import { startGpsWatch, getLastGpsFix, subscribeGps } from '../hardware/geo-sensor.js';
 import { compassHud } from '../hardware/compass-hud.js';
 import { syncService } from '../services/sync-service.js';
+import { authService } from '../services/auth-service.js';
+import { openAuthModal } from './auth-modal.js';
 import { showToast } from '../app.js';
 
 let initialized = false;
@@ -123,6 +125,7 @@ export function renderFieldView() {
             <div id="field-compass-grid" class="compass-sub">UTM: ---</div>
           </div>
         </div>
+        <div id="field-compass-meta" class="compass-meta">Mode: manual · Activa la brúixola 3D per a lectura sense gimbal lock</div>
 
         <label class="field-lbl" style="margin-top:8px;">Ajust manual d'azimut magnètic (0–359.9°)
           <input id="f-az-input" type="number" min="0" max="359.9" step="0.5" value="${draft.azimuthMag}" />
@@ -184,12 +187,18 @@ export function renderFieldView() {
         updateLiveReadouts();
       }
     });
-    compassHud.subscribe(({ magDeg }) => {
+    compassHud.subscribe(({ magDeg, pitchDeg, aimMode, sensorSource, interferenceWarning }) => {
       if (magDeg != null && state.role === 'field') {
         draft.azimuthMag = magDeg;
         const inp = document.getElementById('f-az-input');
         if (inp && document.activeElement !== inp) inp.value = magDeg;
         updateLiveReadouts();
+        const metaEl = document.getElementById('field-compass-meta');
+        if (metaEl) {
+          const modeTxt = aimMode === 'camera' ? 'Càmera 3D (vertical)' : 'Pla (horitzontal)';
+          const warnTxt = interferenceWarning ? ' · ⚠️ Interferència magnètica' : '';
+          metaEl.textContent = `Mode: ${modeTxt} · Incl: ${pitchDeg}° · ${sensorSource}${warnTxt}`;
+        }
       }
     });
   }
@@ -292,6 +301,12 @@ function bindFieldEvents(container) {
   };
 
   document.getElementById('btn-submit-field').onclick = async () => {
+    if (syncService.mode === 'supabase' && state.online && !authService.isAuthenticatedStaff()) {
+      openAuthModal();
+      showToast('Inicia sessió professional per enviar visuals oficials.');
+      return;
+    }
+
     const { gridDeg, convergenceDeg } = magneticToGridAzimuth(
       draft.azimuthMag,
       draft.originLat,
@@ -302,28 +317,32 @@ function bindFieldEvents(container) {
     const targetIncId = document.getElementById('f-incident').value || null;
     const utmCheck = latLonToUtm31T(draft.originLat, draft.originLon);
 
-    await syncService.pushSighting({
-      incident_id: targetIncId,
-      observer_callsign: state.fieldProfile.callsign,
-      observer_role: state.fieldProfile.observerRole,
-      origin_lat: draft.originLat,
-      origin_lon: draft.originLon,
-      origin_utm_x: state.fieldProfile.towerId ? draft.originUtmX : utmCheck.utmX,
-      origin_utm_y: state.fieldProfile.towerId ? draft.originUtmY : utmCheck.utmY,
-      gps_accuracy_m: draft.gpsAcc,
-      azimuth_magnetic_deg: Number(draft.azimuthMag.toFixed(1)),
-      declination_deg: state.declinationDeg,
-      convergence_deg: Number(convergenceDeg.toFixed(2)),
-      azimuth_grid_deg: Number(gridDeg.toFixed(1)),
-      angular_sigma_deg: profile.angularSigmaDeg,
-      validation_status: 'validada',
-      smoke_cant: { ...draft.cant },
-      photo_data: draft.photoData
-    });
+    try {
+      await syncService.pushSighting({
+        incident_id: targetIncId,
+        observer_callsign: state.fieldProfile.callsign,
+        observer_role: state.fieldProfile.observerRole,
+        origin_lat: draft.originLat,
+        origin_lon: draft.originLon,
+        origin_utm_x: state.fieldProfile.towerId ? draft.originUtmX : utmCheck.utmX,
+        origin_utm_y: state.fieldProfile.towerId ? draft.originUtmY : utmCheck.utmY,
+        gps_accuracy_m: draft.gpsAcc,
+        azimuth_magnetic_deg: Number(draft.azimuthMag.toFixed(1)),
+        declination_deg: state.declinationDeg,
+        convergence_deg: Number(convergenceDeg.toFixed(2)),
+        azimuth_grid_deg: Number(gridDeg.toFixed(1)),
+        angular_sigma_deg: profile.angularSigmaDeg,
+        validation_status: 'validada',
+        smoke_cant: { ...draft.cant },
+        photo_data: draft.photoData
+      });
 
-    draft.photoData = null;
-    draft.cant.alineacions = '';
-    notifyState('field_sighting_sent');
-    showToast(state.online ? 'Visual professional enviada a Coordinació.' : 'Visual desada a la cua offline.');
+      draft.photoData = null;
+      draft.cant.alineacions = '';
+      notifyState('field_sighting_sent');
+      showToast(state.online ? 'Visual professional enviada a Coordinació.' : 'Visual desada a la cua offline.');
+    } catch (err) {
+      showToast(`Error enviant visual: ${err.message}`);
+    }
   };
 }
