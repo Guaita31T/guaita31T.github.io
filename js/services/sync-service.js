@@ -4,7 +4,7 @@
  * - SupabaseAdapter: PostgreSQL + Supabase Realtime + Storage privat + cua offline IndexedDB.
  * @project Guaita31T
  * @module services/sync-service
- * @version 2.2.0
+ * @version 2.4.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -69,6 +69,7 @@ class SimulatorAdapter {
     if (!msg || !msg.type) return;
     if (msg.type === 'UPSERT_INCIDENT') await this.applyIncidentLocal(msg.payload, false);
     if (msg.type === 'UPSERT_SIGHTING') await this.applySightingLocal(msg.payload, false);
+    if (msg.type === 'DELETE_INCIDENT') await this.deleteIncidentLocal(msg.payload.id, false);
     if (msg.type === 'RESET_DEMO') await this.bootstrap();
   }
 
@@ -96,6 +97,27 @@ class SimulatorAdapter {
     recomputeAllTriangulations();
     notifyState('sighting_updated');
     if (shouldBroadcast) this.broadcast('UPSERT_SIGHTING', sighting);
+  }
+
+  async deleteIncidentLocal(incidentId, shouldBroadcast = true) {
+    state.incidents = state.incidents.filter((i) => i.id !== incidentId);
+    for (const s of state.sightings) {
+      if (s.incident_id === incidentId) {
+        s.incident_id = null;
+        await offlineStorage.saveSighting(s);
+      }
+    }
+    if (state.selectedIncidentId === incidentId) {
+      state.selectedIncidentId = state.incidents[0]?.id || null;
+    }
+    await offlineStorage.deleteIncident(incidentId);
+    recomputeAllTriangulations();
+    notifyState('incident_deleted');
+    if (shouldBroadcast) this.broadcast('DELETE_INCIDENT', { id: incidentId });
+  }
+
+  async deleteIncident(incidentId) {
+    await this.deleteIncidentLocal(incidentId, navigator.onLine);
   }
 
   async pushIncident(incident) {
@@ -305,6 +327,23 @@ class SupabaseAdapter {
     this.realtimeChannel = sb
       .channel('guaita31t-live')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'incidents' }, async (payload) => {
+        if (payload.eventType === 'DELETE' && payload.old?.id) {
+          const delId = payload.old.id;
+          state.incidents = state.incidents.filter((i) => i.id !== delId);
+          for (const s of state.sightings) {
+            if (s.incident_id === delId) {
+              s.incident_id = null;
+              await offlineStorage.saveSighting(s);
+            }
+          }
+          if (state.selectedIncidentId === delId) {
+            state.selectedIncidentId = state.incidents[0]?.id || null;
+          }
+          await offlineStorage.deleteIncident(delId);
+          recomputeAllTriangulations();
+          notifyState('rt_incident_deleted');
+          return;
+        }
         if (!payload.new) return;
         const inc = this.dbToUiIncident(payload.new);
         const idx = state.incidents.findIndex((i) => i.id === inc.id);
@@ -336,6 +375,27 @@ class SupabaseAdapter {
   }
 
   broadcast() {}
+
+  async deleteIncident(incidentId) {
+    const sb = getSupabaseClient();
+    if (navigator.onLine && sb && authService.isCoordinator()) {
+      const { error } = await sb.from('incidents').delete().eq('id', incidentId);
+      if (error) throw error;
+    }
+    state.incidents = state.incidents.filter((i) => i.id !== incidentId);
+    for (const s of state.sightings) {
+      if (s.incident_id === incidentId) {
+        s.incident_id = null;
+        await offlineStorage.saveSighting(s);
+      }
+    }
+    if (state.selectedIncidentId === incidentId) {
+      state.selectedIncidentId = state.incidents[0]?.id || null;
+    }
+    await offlineStorage.deleteIncident(incidentId);
+    recomputeAllTriangulations();
+    notifyState('incident_deleted');
+  }
 
   async applyIncidentLocal(incident) {
     const sb = getSupabaseClient();

@@ -1,4 +1,4 @@
-# 🔥 Guaita31T (v2.3.0)
+# 🔥 Guaita31T (v2.4.0)
 
 **Aplicació Web Progressiva (PWA) per a la triangulació col·laborativa en temps real de columnes de fum i detecció primerenca d'incendis forestals en coordenades oficials ETRS89 UTM Fus 31T.**
 
@@ -41,7 +41,7 @@ En mode producció (Supabase), l'aplicació adapta automàticament les vistes pe
 2. Crea els usuaris operatius a **Authentication → Users** (amb *Auto Confirm User*) i assigna'ls el rol a `public.profiles`:
    ```sql
    INSERT INTO public.profiles (id, callsign, role, sector_id)
-   VALUES ('<USER_UID>', 'CECOR-BCN', 'coord', 'METRO_NORD');
+   VALUES ('<USER_UID>', 'CECAT', 'coord', 'METRO_NORD');
    ```
 3. Configura `url` i `anonKey` a `js/config/supabase-config.js` i publica a **GitHub Pages**.
 4. **Accés ciutadà:** URL principal (`https://.../`). **Accés ràpid personal operatiu:** `https://.../?acc=agent` (Agents) o `https://.../?acc=coord` (Coordinació).

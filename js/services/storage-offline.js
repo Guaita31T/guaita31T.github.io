@@ -3,7 +3,7 @@
  * emmagatzematge d'incidents, visuals i configuració d'usuari.
  * @project Guaita31T
  * @module services/storage-offline
- * @version 2.0.0
+ * @version 2.4.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -53,6 +53,9 @@ async function runTx(storeName, mode, operation) {
 export const offlineStorage = {
   async saveIncident(incident) {
     return runTx('incidents', 'readwrite', (s) => s.put(incident));
+  },
+  async deleteIncident(id) {
+    return runTx('incidents', 'readwrite', (s) => s.delete(id));
   },
   async getAllIncidents() {
     return runTx('incidents', 'readonly', (s) => s.getAll());

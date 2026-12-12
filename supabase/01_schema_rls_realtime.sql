@@ -293,6 +293,9 @@ CREATE POLICY "incidents_update_coord"
   ON public.incidents FOR UPDATE TO authenticated
   USING (public.get_my_role() = 'coord')
   WITH CHECK (public.get_my_role() = 'coord');
+CREATE POLICY "incidents_delete_coord"
+  ON public.incidents FOR DELETE TO authenticated
+  USING (public.get_my_role() = 'coord');
 
 CREATE POLICY "sightings_read_staff"
   ON public.sightings FOR SELECT TO authenticated

@@ -6,7 +6,7 @@
 
 -- 1. Exemple d'usuari de COORDINACIÓ (accés exclusiu pel botó "Accés Coordinació")
 INSERT INTO public.profiles (id, callsign, role, sector_id)
-VALUES ('<UUID_COORDINADOR>', 'CECOR-BCN', 'coord', 'METRO_NORD')
+VALUES ('<UUID_COORDINADOR>', 'CECAT', 'coord', 'METRO_NORD')
 ON CONFLICT (id) DO UPDATE SET callsign = EXCLUDED.callsign, role = EXCLUDED.role, sector_id = EXCLUDED.sector_id;
 
 -- 2. Exemple d'usuaris individuals de VIGILANT / AGENT (accés pel botó "Accés Agent")

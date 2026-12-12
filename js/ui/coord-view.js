@@ -3,7 +3,7 @@
  * validació/ponderació/descart de visuals, agrupació d'entrades, gestió d'estats i exportació.
  * @project Guaita31T
  * @module ui/coord-view
- * @version 2.3.0
+ * @version 2.4.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -66,21 +66,17 @@ function buildShell(container) {
           <div id="coord-unassigned-list" style="display:flex;flex-direction:column;gap:6px;"></div>
         </div>
 
-        <div class="card" id="coord-backend-card">
-          ${
-            isSim
-              ? `<div class="card-title">Mode Simulador DIBA</div>
+        ${
+          isSim
+            ? `<div class="card" id="coord-backend-card">
+                 <div class="card-title">Mode Simulador DIBA</div>
                  <div style="display:flex;flex-direction:column;gap:6px;">
                    <button id="btn-load-demo" class="btn btn-forest btn-sm">Carregar 3 Escenaris Demo DIBA</button>
                    <button id="btn-inject-confirm" class="btn btn-amber btn-sm">Simular creuament Torres a l'incident actiu</button>
-                 </div>`
-              : `<div class="card-title">Supabase Realtime · RLS</div>
-                 <p style="font-size:0.78rem;color:var(--text-muted);margin:0 0 8px 0;">
-                   Mode producció multi-dispositiu amb auditoria SQL i Storage privat.
-                 </p>
-                 <button id="btn-open-auth" class="btn btn-forest btn-sm" style="width:100%;">Gestionar sessió professional</button>`
-          }
-        </div>
+                 </div>
+               </div>`
+            : ''
+        }
       </aside>
 
       <div class="coord-map-wrap">
@@ -173,7 +169,7 @@ export function renderCoordView() {
         <div class="card" style="text-align:center;padding:24px;">
           <h2 style="margin:0 0 8px 0;">Accés restringit a Coordinació</h2>
           <p style="font-size:0.88rem;color:var(--text-muted);margin:0 0 14px 0;">
-            Només els comptes amb rol <strong>coord</strong> (Sala de Control / CeCor) poden accedir a aquest tauler.
+            Només els comptes amb rol <strong>coord</strong> (Sala de Control / CECAT) poden accedir a aquest tauler.
           </p>
           <button id="coord-login-gate" class="btn btn-primary">Iniciar sessió professional</button>
         </div>
@@ -368,6 +364,7 @@ function renderDetailPanel(inc, sightings) {
         <button id="exp-csv" class="btn btn-secondary btn-sm">CSV</button>
         <button id="exp-json" class="btn btn-secondary btn-sm">JSON</button>
         <button id="exp-print" class="btn btn-secondary btn-sm">Informe</button>
+        <button id="btn-delete-inc" class="btn btn-danger-outline btn-sm" style="margin-left:auto;">Eliminar incident</button>
       </div>
     </div>
 
@@ -404,6 +401,22 @@ function renderDetailPanel(inc, sightings) {
   document.getElementById('exp-csv').onclick = () => exportIncidentCsv(inc, sightings);
   document.getElementById('exp-json').onclick = () => exportIncidentJson(inc, sightings);
   document.getElementById('exp-print').onclick = () => openPrintableReport(inc, sightings);
+
+  const delBtn = document.getElementById('btn-delete-inc');
+  if (delBtn) {
+    delBtn.onclick = async () => {
+      const ok = confirm(
+        `Vols eliminar definitivament l'incident ${inc.code} ("${inc.title}")?\n\nLes visuals associades passaran a la safata de pendents d'agrupar.`
+      );
+      if (!ok) return;
+      try {
+        await syncService.deleteIncident(inc.id);
+        showToast(`Incident ${inc.code} eliminat.`);
+      } catch (err) {
+        showToast(`No s'ha pogut eliminar l'incident: ${err.message}`);
+      }
+    };
+  }
 
   detailEl.querySelectorAll('[data-sight-action]').forEach((btn) => {
     btn.onclick = async () => {

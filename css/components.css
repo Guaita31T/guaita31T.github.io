@@ -160,3 +160,142 @@ input, select, textarea {
   font-weight: 700;
   box-shadow: var(--shadow);
 }
+
+.btn-danger-outline {
+  background: transparent;
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.btn-danger-outline:hover {
+  background: var(--danger-soft);
+}
+
+/* Interfície Ciutadana Institucional */
+.citizen-shell {
+  width: 100%;
+  max-width: 580px;
+  margin: 0 auto;
+  padding: 18px 14px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.citizen-hero {
+  padding: 4px 2px;
+}
+.citizen-hero-kicker {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--brand-red);
+  text-transform: uppercase;
+}
+.citizen-hero-title {
+  margin: 4px 0 6px 0;
+  font-size: 1.45rem;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+.citizen-hero-desc {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.emergency-card {
+  background: var(--danger-soft);
+  border: 1.5px solid var(--brand-red);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.emergency-card-text {
+  flex: 1;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.84rem;
+}
+.emergency-card-text strong {
+  color: var(--brand-red);
+  font-size: 0.9rem;
+}
+.emergency-card-text span {
+  color: var(--text);
+}
+.btn-emergency {
+  background: var(--brand-red);
+  color: #FFFFFF;
+  border-color: var(--brand-red);
+  padding: 10px 14px;
+  white-space: nowrap;
+}
+
+.step-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.step-card.step-done {
+  border-color: var(--forest-green);
+}
+.step-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.step-num {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--text);
+  color: var(--bg);
+  font-weight: 900;
+  font-size: 0.9rem;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.step-card.step-done .step-num {
+  background: var(--forest-green);
+  color: #FFFFFF;
+}
+.step-titles {
+  flex: 1;
+}
+.step-titles h3 {
+  margin: 0 0 2px 0;
+  font-size: 1rem;
+  font-weight: 800;
+}
+.step-titles p {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+.citizen-status-line {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 8px 10px;
+}
+.citizen-footnote {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  text-align: center;
+}

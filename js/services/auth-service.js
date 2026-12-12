@@ -3,7 +3,7 @@
  * Vigilant / Agent), amb compte individual per agent i neteja segura en tancar sessió.
  * @project Guaita31T
  * @module services/auth-service
- * @version 2.3.0
+ * @version 2.4.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -164,7 +164,7 @@ export const authService = {
   getAllowedViews(syncMode) {
     if (syncMode === 'simulator') return ['coord', 'field', 'citizen'];
     if (!this.isAuthenticatedStaff()) return ['citizen'];
-    if (this.isCoordinator()) return ['coord', 'field', 'citizen'];
+    if (this.isCoordinator()) return ['coord'];
     return ['field'];
   },
 
