@@ -614,3 +614,57 @@ input, select, textarea {
   flex-direction: column;
   gap: 10px;
 }
+
+/* Classificació de visuals associades i confirmació ciutadana v2.8.0 */
+.sighting-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-bottom: 10px;
+  background: var(--surface-alt);
+  padding: 3px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+.sighting-tab {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 6px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.sighting-tab.active {
+  background: var(--forest-green);
+  color: #FFFFFF;
+}
+.sighting-tab.has-pending:not(.active) {
+  color: var(--amber);
+}
+.sighting-tab[data-sight-tab="pendent"].active {
+  background: var(--amber);
+  color: #FFFFFF;
+}
+.sighting-tab[data-sight-tab="descartada"].active {
+  background: var(--text-muted);
+  color: #FFFFFF;
+}
+
+.pill-muted {
+  background: var(--surface);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+.sighting-card.discarded {
+  opacity: 0.78;
+  border-style: dashed;
+}
+
+.confirm-close-hint {
+  margin: 2px 0 0 0;
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}

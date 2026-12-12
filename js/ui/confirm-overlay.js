@@ -3,7 +3,7 @@
  * pensada per a màxima llegibilitat a exteriors i sense marge de dubte per a l'usuari.
  * @project Guaita31T
  * @module ui/confirm-overlay
- * @version 2.7.0
+ * @version 2.8.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -17,7 +17,10 @@ export function showSubmissionConfirmation({
   subtitle = 'La Sala de Control ja ha rebut la teva visual.',
   isOffline = false,
   details = [],
-  primaryLabel = 'Enviar un altre avís',
+  questionText = '',
+  closeHint = '',
+  primaryLabel = 'Tancar',
+  primaryVariant = 'btn-forest',
   showEmergency112 = false,
   onPrimary = null
 }) {
@@ -52,9 +55,10 @@ export function showSubmissionConfirmation({
       <p class="confirm-subtitle">${subtitle}</p>
       ${detailsHtml}
 
-      <div class="confirm-question">Necessites alguna cosa més?</div>
+      ${questionText ? `<div class="confirm-question">${questionText}</div>` : ''}
+      ${closeHint ? `<p class="confirm-close-hint">${closeHint}</p>` : ''}
       <div class="confirm-actions">
-        <button id="confirm-primary-btn" type="button" class="btn btn-forest btn-lg">
+        <button id="confirm-primary-btn" type="button" class="btn ${primaryVariant} btn-lg">
           ${primaryLabel}
         </button>
         ${

@@ -4,7 +4,7 @@
  * completa de confirmació i accés prioritari al 112.
  * @project Guaita31T
  * @module ui/citizen-view
- * @version 2.7.0
+ * @version 2.8.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -341,9 +341,14 @@ function bindCitizenStepEvents() {
           ['Ubicació', sentUtm],
           ['Direcció enviada', sentBearing]
         ],
-        primaryLabel: 'Enviar un altre avís',
+        closeHint: 'Ja pots tancar aquesta pantalla o sortir de l’aplicació.',
+        primaryLabel: 'Tancar',
+        primaryVariant: 'btn-forest',
         showEmergency112: true,
-        onPrimary: () => renderCitizenView()
+        onPrimary: () => {
+          try { window.close(); } catch {}
+          renderCitizenView();
+        }
       });
     } catch (err) {
       if (btn) btn.disabled = false;

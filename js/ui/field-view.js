@@ -4,7 +4,7 @@
  * i enviament directe a la safata d'entrada de Sala de Control (l'agrupació la fa Coordinació).
  * @project Guaita31T
  * @module ui/field-view
- * @version 2.7.0
+ * @version 2.8.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -374,6 +374,7 @@ function bindFieldEvents(container) {
           ['Posició', sentUtm],
           ['Rumb enviat', sentBearing]
         ],
+        questionText: 'Necessites alguna cosa més?',
         primaryLabel: 'Capturar una altra visual',
         showEmergency112: false,
         onPrimary: () => renderFieldView()

@@ -5,7 +5,7 @@
  * safata intel·ligent, suggeriment de torres per ràdio, KML/GeoJSON i auditoria forense.
  * @project Guaita31T
  * @module ui/coord-view
- * @version 2.6.0
+ * @version 2.8.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -54,6 +54,7 @@ import { showToast } from '../app.js';
 
 let initialized = false;
 let lastRenderedIncidentId = null;
+let lastTabIncidentId = null;
 
 function formatAuditEntry(entry) {
   const time = new Date(entry.created_at).toLocaleString('ca-ES', {
@@ -560,6 +561,35 @@ function renderDetailPanel(inc, sightings) {
        </div>`
     : '';
 
+  // Classificació de visuals associades en 3 blocs nets: Validades, Nous avisos i Descartades
+  const validatedSightings = sightings.filter((s) => s.validation_status === 'validada');
+  const pendingSightings = sightings.filter((s) => s.validation_status === 'pendent');
+  const discardedSightings = sightings.filter((s) => s.validation_status === 'descartada');
+
+  if (lastTabIncidentId !== inc.id) {
+    lastTabIncidentId = inc.id;
+    if (validatedSightings.length === 0 && pendingSightings.length > 0) {
+      state.activeSightingsTab = 'pendent';
+    } else {
+      state.activeSightingsTab = 'validada';
+    }
+  }
+
+  const activeTab = state.activeSightingsTab || 'validada';
+  const visibleSightings =
+    activeTab === 'pendent'
+      ? pendingSightings
+      : activeTab === 'descartada'
+        ? discardedSightings
+        : validatedSightings;
+
+  const emptySightingMsg =
+    activeTab === 'pendent'
+      ? 'Cap avís nou pendent de validació en aquest incident.'
+      : activeTab === 'descartada'
+        ? 'Cap visual descartada en aquest incident.'
+        : 'Cap visual validada encara en aquest incident.';
+
   const distRows = tri.converged
     ? sightings
         .filter((s) => s.validation_status !== 'descartada')
@@ -652,9 +682,27 @@ function renderDetailPanel(inc, sightings) {
     }
 
     <div class="card">
-      <div class="card-title">Visuals associades (${sightings.length})</div>
+      <div class="card-title">
+        <span>Visuals associades (${sightings.length})</span>
+        ${pendingSightings.length > 0 ? `<span class="pill pill-warn">${pendingSightings.length} nous</span>` : ''}
+      </div>
+      <div class="sighting-tabs" role="tablist" aria-label="Classificació de visuals associades">
+        <button type="button" class="sighting-tab ${activeTab === 'validada' ? 'active' : ''}" data-sight-tab="validada">
+          Validades (${validatedSightings.length})
+        </button>
+        <button type="button" class="sighting-tab ${activeTab === 'pendent' ? 'active' : ''} ${pendingSightings.length > 0 ? 'has-pending' : ''}" data-sight-tab="pendent">
+          Nous avisos (${pendingSightings.length})
+        </button>
+        <button type="button" class="sighting-tab ${activeTab === 'descartada' ? 'active' : ''}" data-sight-tab="descartada">
+          Descartades (${discardedSightings.length})
+        </button>
+      </div>
       <div style="display:flex;flex-direction:column;gap:8px;">
-        ${sightings.map((s) => renderSightingCard(s)).join('')}
+        ${
+          visibleSightings.length
+            ? visibleSightings.map((s) => renderSightingCard(s)).join('')
+            : `<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0;">${emptySightingMsg}</p>`
+        }
       </div>
     </div>
 
@@ -737,6 +785,13 @@ Les visuals associades quedaran arxivades com a descartades (no tornaran a la sa
     };
   }
 
+  detailEl.querySelectorAll('[data-sight-tab]').forEach((btn) => {
+    btn.onclick = () => {
+      state.activeSightingsTab = btn.dataset.sightTab;
+      renderDetailPanel(inc, sightings);
+    };
+  });
+
   detailEl.querySelectorAll('[data-sight-action]').forEach((btn) => {
     btn.onclick = async () => {
       const s = state.sightings.find((x) => x.id === btn.dataset.sightId);
@@ -761,12 +816,20 @@ function renderSightingCard(s) {
   const profile = ROLE_PROFILE[s.observer_role] || ROLE_PROFILE.pvi;
   const cant = s.smoke_cant || {};
   const cantSummary = formatSmokeCantSummary(cant);
+  const isDiscarded = s.validation_status === 'descartada';
+  const pillClass = s.is_outlier
+    ? 'pill-danger'
+    : s.validation_status === 'validada'
+      ? 'pill-official'
+      : isDiscarded
+        ? 'pill-muted'
+        : 'pill-warn';
 
   return `
-    <div class="sighting-card ${s.is_outlier ? 'outlier' : ''} ${s.validation_status === 'pendent' ? 'pending' : ''}">
+    <div class="sighting-card ${s.is_outlier ? 'outlier' : ''} ${s.validation_status === 'pendent' ? 'pending' : ''} ${isDiscarded ? 'discarded' : ''}">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
         <strong>${s.observer_callsign} <span style="font-weight:500;color:var(--text-muted);">(${profile.label})</span></strong>
-        <span class="pill ${s.is_outlier ? 'pill-danger' : s.validation_status === 'validada' ? 'pill-official' : 'pill-warn'}">
+        <span class="pill ${pillClass}">
           ${s.is_outlier ? 'OUTLIER' : formatValidationStatus(s.validation_status)}
         </span>
       </div>
@@ -775,14 +838,18 @@ function renderSightingCard(s) {
       ${cant.alineacions ? `<div style="font-style:italic;">“${cant.alineacions}”</div>` : ''}
       ${s.photo_data ? `<img class="photo-thumb" src="${s.photo_data}" alt="Foto columna capturada per ${s.observer_callsign}" />` : ''}
       <div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:4px;">
-        ${s.validation_status !== 'validada' ? `<button class="btn btn-forest btn-sm" data-sight-action="validate" data-sight-id="${s.id}">Validar</button>` : ''}
-        ${s.validation_status !== 'descartada' ? `<button class="btn btn-secondary btn-sm" data-sight-action="discard" data-sight-id="${s.id}">Descartar</button>` : ''}
+        ${s.validation_status !== 'validada' ? `<button class="btn btn-forest btn-sm" data-sight-action="validate" data-sight-id="${s.id}">${isDiscarded ? 'Restaurar i validar' : 'Validar'}</button>` : ''}
+        ${!isDiscarded ? `<button class="btn btn-secondary btn-sm" data-sight-action="discard" data-sight-id="${s.id}">Descartar</button>` : ''}
         ${s.is_outlier ? `<button class="btn btn-amber btn-sm" data-sight-action="force" data-sight-id="${s.id}">Forçar inclusió</button>` : ''}
-        <select data-weight-id="${s.id}" aria-label="Pes estadístic" style="padding:4px 6px;font-size:0.75rem;">
-          ${[0.25, 0.5, 1.0, 1.5, 2.0]
-            .map((w) => `<option value="${w}" ${Number(s.weight_multiplier) === w ? 'selected' : ''}>Pes ×${w}</option>`)
-            .join('')}
-        </select>
+        ${
+          !isDiscarded
+            ? `<select data-weight-id="${s.id}" aria-label="Pes estadístic" style="padding:4px 6px;font-size:0.75rem;">
+                 ${[0.25, 0.5, 1.0, 1.5, 2.0]
+                   .map((w) => `<option value="${w}" ${Number(s.weight_multiplier) === w ? 'selected' : ''}>Pes ×${w}</option>`)
+                   .join('')}
+               </select>`
+            : ''
+        }
       </div>
     </div>`;
 }
