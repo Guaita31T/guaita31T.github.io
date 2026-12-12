@@ -1,16 +1,16 @@
 /**
  * @fileoverview Orquestrador principal de la PWA Guaita31T: registre Service Worker,
- * gestió de rols, Mode Dia/Nit, autenticació Supabase i sincronització automàtica offline.
+ * control d'accés per rols (RBAC), Mode Dia/Nit, autenticació Supabase i sincronització offline.
  * @project Guaita31T
  * @module app
- * @version 2.1.1
+ * @version 2.2.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
 import { initI18n } from './core/i18n.js';
-import { state, subscribeState, notifyState } from './core/state.js';
+import { state, subscribeState } from './core/state.js';
 import { offlineStorage } from './services/storage-offline.js';
 import { syncService } from './services/sync-service.js';
 import { authService } from './services/auth-service.js';
@@ -59,25 +59,54 @@ function refreshAuthButton() {
     authBtn.onclick = () =>
       showToast('Mode Simulador actiu. Omple js/config/supabase-config.js per activar Supabase Live.');
   } else {
-    authBtn.textContent = authService.profile ? authService.profile.callsign : 'Accés Staff';
+    authBtn.textContent = authService.profile
+      ? `${authService.profile.callsign} (${authService.profile.role.toUpperCase()})`
+      : 'Accés Staff';
     authBtn.onclick = () => openAuthModal();
   }
 }
 
-function switchRole(role) {
-  state.role = role;
+function syncRoleNavigation() {
+  const allowed = authService.getAllowedViews(syncService.mode);
+  const nav = document.getElementById('role-tabs');
+  if (nav) {
+    // Només mostrem la barra de pestanyes si el rol actual té més d'una vista permesa
+    nav.classList.toggle('hidden', allowed.length <= 1);
+  }
+
   document.querySelectorAll('.role-tab').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.role === role);
+    const r = btn.dataset.role;
+    const isAllowed = allowed.includes(r);
+    btn.classList.toggle('hidden', !isAllowed);
+    btn.classList.toggle('active', isAllowed && state.role === r);
   });
+
+  if (!allowed.includes(state.role)) {
+    state.role = authService.getDefaultView(syncService.mode);
+  }
+
   document.querySelectorAll('.view-panel').forEach((sec) => {
-    sec.classList.toggle('active', sec.id === `view-${role}`);
+    sec.classList.toggle('active', sec.id === `view-${state.role}`);
   });
+}
+
+function switchRole(role) {
+  const allowed = authService.getAllowedViews(syncService.mode);
+  if (!allowed.includes(role)) {
+    showToast('No tens permisos per accedir a aquesta vista.');
+    if (syncService.mode === 'supabase' && !authService.isAuthenticatedStaff()) {
+      openAuthModal();
+    }
+    return;
+  }
+  state.role = role;
   renderActiveView();
 }
 
 function renderActiveView() {
   updateNetworkIndicators();
   refreshAuthButton();
+  syncRoleNavigation();
   if (state.role === 'coord') renderCoordView();
   if (state.role === 'field') renderFieldView();
   if (state.role === 'citizen') renderCitizenView();
@@ -100,8 +129,6 @@ async function bootstrap() {
     applyTheme(state.theme === 'day' ? 'night' : 'day');
   };
 
-
-
   window.addEventListener('online', async () => {
     state.online = true;
     const synced = await syncService.flushOutbox();
@@ -115,17 +142,28 @@ async function bootstrap() {
     showToast('Sense cobertura: mode 100% local i cua offline activats.');
   });
 
-  subscribeState(() => renderActiveView());
+  subscribeState((_st, reason) => {
+    if (reason === 'auth_signed_in' || reason === 'auth_signed_out') {
+      state.role = authService.getDefaultView(syncService.mode);
+    }
+    renderActiveView();
+  });
 
   await syncService.bootstrap();
   applyTheme(state.theme);
-  refreshAuthButton();
 
   if (syncService.mode === 'simulator' && state.incidents.length === 0) {
     await loadDibaDemoScenarios();
   }
 
-  switchRole('coord');
+  state.role = authService.getDefaultView(syncService.mode);
+  renderActiveView();
+
+  // Accés directe a la pantalla de login mitjançant ?staff=1
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('staff') === '1' && syncService.mode === 'supabase' && !authService.isAuthenticatedStaff()) {
+    openAuthModal();
+  }
 }
 
 bootstrap();

@@ -3,10 +3,9 @@
  * - Prioritat 1: AbsoluteOrientationSensor (quaternions de fusió de maquinari).
  * - Prioritat 2: Matriu de rotació Z-X'-Y'' sobre vector òptic de càmera posterior (0, 0, -1).
  * - Filtre de pas baix circular adaptatiu (EMA temporal) per eliminar el tremolor del pols.
- * - Mode "Congelar rumb (1,5 s)" amb mitjana circular i càlcul de dispersió angular.
  * @project Guaita31T
  * @module hardware/compass-hud
- * @version 2.1.0
+ * @version 2.2.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -17,7 +16,6 @@ import { state } from '../core/state.js';
 
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
-const LOCK_DURATION_MS = 1500;
 
 /**
  * Filtre de pas baix circular adaptatiu (1r ordre IIR sobre vector unitari).
@@ -81,32 +79,10 @@ class AdaptiveCircularLowPass {
   }
 }
 
-/**
- * Calcula mitjana circular i desviació estàndard circular (en graus) d'un conjunt de rumbs.
- */
-function circularStatsDeg(samples) {
-  if (!samples || samples.length === 0) return { meanDeg: 0, stdDeg: 0 };
-  let sSum = 0;
-  let cSum = 0;
-  for (const d of samples) {
-    sSum += Math.sin(d * DEG2RAD);
-    cSum += Math.cos(d * DEG2RAD);
-  }
-  const n = samples.length;
-  const meanDeg = normalizeDeg(Math.atan2(sSum, cSum) * RAD2DEG);
-  const R = Math.min(1, Math.max(1e-9, Math.hypot(sSum, cSum) / n));
-  const stdRad = Math.sqrt(Math.max(0, -2 * Math.log(R)));
-  return {
-    meanDeg: Number(meanDeg.toFixed(1)),
-    stdDeg: Number((stdRad * RAD2DEG).toFixed(1))
-  };
-}
-
 class CompassHudController {
   constructor() {
     this.filter = new AdaptiveCircularLowPass();
     this.currentMagDeg = null;
-    this.lastRawMagDeg = null;
     this.currentPitchDeg = 0;
     this.aimMode = 'flat'; // 'camera' | 'flat'
     this.forceCameraAxis = false;
@@ -131,7 +107,6 @@ class CompassHudController {
   emit() {
     const payload = {
       magDeg: this.currentMagDeg,
-      rawMagDeg: this.lastRawMagDeg,
       pitchDeg: this.currentPitchDeg,
       aimMode: this.aimMode,
       sensorSource: this.sensorSource,
@@ -283,7 +258,6 @@ class CompassHudController {
   }
 
   pushFilteredHeading(rawDeg) {
-    this.lastRawMagDeg = rawDeg;
     const { filteredDeg, jitterDeg } = this.filter.update(rawDeg);
     this.currentMagDeg = Number(filteredDeg.toFixed(1));
     this.interferenceWarning = jitterDeg > 12.0;
@@ -355,26 +329,16 @@ class CompassHudController {
     const modal = document.getElementById('hud-modal');
     const video = document.getElementById('hud-video');
     const canvas = document.getElementById('hud-canvas');
-    const reticle = document.getElementById('hud-reticle');
     const elMag = document.getElementById('hud-mag');
     const elGrid = document.getElementById('hud-grid');
     const elUtm = document.getElementById('hud-utm');
     const elSensorBadge = document.getElementById('hud-sensor-badge');
-    const elLockBadge = document.getElementById('hud-lock-badge');
     const elWarn = document.getElementById('hud-mag-warn');
     const btnClose = document.getElementById('hud-close');
-    const btnLock = document.getElementById('hud-lock');
     const btnCapture = document.getElementById('hud-capture');
 
     this.forceCameraAxis = true;
     this.filter.reset();
-
-    let lockState = 'live'; // 'live' | 'sampling' | 'locked'
-    let lockedMagDeg = null;
-    let lockedStdDeg = null;
-    let lockedPitchDeg = null;
-    let burstSamples = [];
-    let lockTimer = null;
 
     try {
       await this.requestAndStartCompass();
@@ -392,65 +356,24 @@ class CompassHudController {
 
     modal.classList.remove('hidden');
 
-    const updateLockUi = () => {
-      if (reticle) {
-        reticle.classList.toggle('sampling', lockState === 'sampling');
-        reticle.classList.toggle('locked', lockState === 'locked');
-      }
-      if (elLockBadge) {
-        elLockBadge.classList.toggle('hidden', lockState !== 'locked');
-        if (lockState === 'locked') {
-          elLockBadge.textContent = `🔒 RUMB CONGELAT (±${lockedStdDeg.toFixed(1)}°)`;
-        }
-      }
-      if (btnLock) {
-        if (lockState === 'live') {
-          btnLock.textContent = '🔒 Congelar 1,5 s';
-          btnLock.disabled = false;
-        } else if (lockState === 'sampling') {
-          btnLock.textContent = '⏳ Estabilitzant...';
-          btnLock.disabled = true;
-        } else {
-          btnLock.textContent = '🔓 Desbloquejar';
-          btnLock.disabled = false;
-        }
-      }
-    };
-
     const updateHudReadout = () => {
-      if (lockState === 'sampling' && this.currentMagDeg != null) {
-        burstSamples.push(this.lastRawMagDeg ?? this.currentMagDeg);
-      }
-
-      const activeMag = lockState === 'locked' && lockedMagDeg != null
-        ? lockedMagDeg
-        : (this.currentMagDeg ?? fallbackMagDeg);
-      const activePitch = lockState === 'locked' && lockedPitchDeg != null
-        ? lockedPitchDeg
-        : this.currentPitchDeg;
-
-      const { gridDeg } = magneticToGridAzimuth(activeMag, originLat, originLon, state.declinationDeg);
-      elMag.textContent = activeMag.toFixed(1);
+      const mag = this.currentMagDeg ?? fallbackMagDeg;
+      const { gridDeg } = magneticToGridAzimuth(mag, originLat, originLon, state.declinationDeg);
+      elMag.textContent = mag.toFixed(1);
       elGrid.textContent = gridDeg.toFixed(1);
-      const pitchTxt = `${activePitch >= 0 ? '+' : ''}${activePitch.toFixed(0)}°`;
+      const pitchTxt = `${this.currentPitchDeg >= 0 ? '+' : ''}${this.currentPitchDeg.toFixed(0)}°`;
       elUtm.textContent = `${callsign} · ${formatUtm31T(originUtmX, originUtmY)} · Incl: ${pitchTxt}`;
       if (elSensorBadge) elSensorBadge.textContent = `CÀMERA ${this.getSensorLabel()}`;
-      elWarn.classList.toggle('hidden', !this.interferenceWarning || lockState === 'locked');
+      elWarn.classList.toggle('hidden', !this.interferenceWarning);
     };
 
-    updateLockUi();
     updateHudReadout();
     const unsub = this.subscribe(updateHudReadout);
 
     return new Promise((resolve) => {
       const cleanup = () => {
-        if (lockTimer) {
-          clearTimeout(lockTimer);
-          lockTimer = null;
-        }
         unsub();
         this.forceCameraAxis = false;
-        if (reticle) reticle.classList.remove('sampling', 'locked');
         modal.classList.add('hidden');
         if (this.stream) {
           this.stream.getTracks().forEach((t) => t.stop());
@@ -458,39 +381,8 @@ class CompassHudController {
         }
         video.srcObject = null;
         btnClose.onclick = null;
-        if (btnLock) btnLock.onclick = null;
         btnCapture.onclick = null;
       };
-
-      if (btnLock) {
-        btnLock.onclick = () => {
-          if (lockState === 'locked') {
-            lockState = 'live';
-            lockedMagDeg = null;
-            lockedStdDeg = null;
-            lockedPitchDeg = null;
-            updateLockUi();
-            updateHudReadout();
-            return;
-          }
-          if (lockState === 'sampling') return;
-
-          lockState = 'sampling';
-          burstSamples = [this.lastRawMagDeg ?? this.currentMagDeg ?? fallbackMagDeg];
-          updateLockUi();
-
-          lockTimer = setTimeout(() => {
-            const stats = circularStatsDeg(burstSamples);
-            lockedMagDeg = stats.meanDeg;
-            lockedStdDeg = stats.stdDeg;
-            lockedPitchDeg = this.currentPitchDeg;
-            lockState = 'locked';
-            lockTimer = null;
-            updateLockUi();
-            updateHudReadout();
-          }, LOCK_DURATION_MS);
-        };
-      }
 
       btnClose.onclick = () => {
         cleanup();
@@ -498,12 +390,8 @@ class CompassHudController {
       };
 
       btnCapture.onclick = () => {
-        const mag = lockState === 'locked' && lockedMagDeg != null
-          ? lockedMagDeg
-          : (this.currentMagDeg ?? fallbackMagDeg);
-        const pitch = lockState === 'locked' && lockedPitchDeg != null
-          ? lockedPitchDeg
-          : this.currentPitchDeg;
+        const mag = this.currentMagDeg ?? fallbackMagDeg;
+        const pitch = this.currentPitchDeg;
         const { gridDeg, convergenceDeg } = magneticToGridAzimuth(mag, originLat, originLon, state.declinationDeg);
         let photoData = null;
 
@@ -515,7 +403,7 @@ class CompassHudController {
           const ctx = canvas.getContext('2d');
           ctx.drawImage(video, 0, 0, w, h);
 
-          ctx.strokeStyle = lockState === 'locked' ? '#22C55E' : '#F59E0B';
+          ctx.strokeStyle = '#F59E0B';
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.moveTo(w / 2 - 28, h / 2); ctx.lineTo(w / 2 + 28, h / 2);
@@ -523,30 +411,19 @@ class CompassHudController {
           ctx.stroke();
 
           ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-          ctx.fillRect(0, h - 66, w, 66);
+          ctx.fillRect(0, h - 64, w, 64);
           ctx.fillStyle = '#FFFFFF';
           ctx.font = 'bold 15px monospace';
-          const lockTag = lockState === 'locked' ? ` · BLOQ ±${lockedStdDeg.toFixed(1)}°` : '';
-          const stamp1 = `GUAITA31T · ${callsign} · ${new Date().toLocaleString('ca-ES')} · INCL ${pitch.toFixed(0)}°${lockTag}`;
+          const stamp1 = `GUAITA31T · ${callsign} · ${new Date().toLocaleString('ca-ES')} · INCL ${pitch.toFixed(0)}°`;
           const stamp2 = `${formatUtm31T(originUtmX, originUtmY)} | RUMB: ${gridDeg.toFixed(1)}° UTM (${mag.toFixed(1)}° MAG)`;
-          ctx.fillText(stamp1, 12, h - 40);
-          ctx.fillStyle = lockState === 'locked' ? '#4ADE80' : '#F59E0B';
+          ctx.fillText(stamp1, 12, h - 38);
+          ctx.fillStyle = '#F59E0B';
           ctx.fillText(stamp2, 12, h - 14);
           photoData = canvas.toDataURL('image/jpeg', 0.78);
         }
 
-        const wasLocked = lockState === 'locked';
-        const burstStdDeg = lockedStdDeg;
         cleanup();
-        resolve({
-          magDeg: mag,
-          gridDeg,
-          convergenceDeg,
-          pitchDeg: pitch,
-          wasLocked,
-          burstStdDeg,
-          photoData
-        });
+        resolve({ magDeg: mag, gridDeg, convergenceDeg, pitchDeg: pitch, photoData });
       };
     });
   }

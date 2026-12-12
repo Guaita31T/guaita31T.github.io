@@ -3,7 +3,7 @@
  * captura GPS/Torre, brúixola tàctica + visor HUD i protocol "Cant de columna" amb píndoles.
  * @project Guaita31T
  * @module ui/field-view
- * @version 2.1.0
+ * @version 2.2.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -78,6 +78,24 @@ export function renderFieldView() {
   const container = document.getElementById('view-field');
   if (!container) return;
 
+  if (syncService.mode === 'supabase' && !authService.isAuthenticatedStaff()) {
+    container.innerHTML = `
+      <div class="mobile-shell">
+        <div class="card" style="text-align:center;padding:24px;">
+          <h2 style="margin:0 0 8px 0;">Accés exclusiu per a Personal Operatiu</h2>
+          <p style="font-size:0.88rem;color:var(--text-muted);margin:0 0 14px 0;">
+            Inicia sessió amb el teu compte de Torre, Unitat PVI o Guarda de Parc per enviar visuals oficials.
+          </p>
+          <button id="field-login-gate" class="btn btn-forest">Iniciar sessió professional</button>
+        </div>
+      </div>`;
+    const btn = document.getElementById('field-login-gate');
+    if (btn) btn.onclick = () => openAuthModal();
+    return;
+  }
+
+  const lockProfileFields = syncService.mode === 'supabase' && !authService.isCoordinator();
+
   const incidentOptions = state.incidents
     .map((inc) => `<option value="${inc.id}" ${inc.id === state.selectedIncidentId ? 'selected' : ''}>${inc.code} — ${inc.title}</option>`)
     .join('');
@@ -88,10 +106,10 @@ export function renderFieldView() {
         <div class="card-title">1. Identificació i Posició (ETRS89 UTM 31T)</div>
         <div class="form-grid">
           <label class="field-lbl">Indicatiu / Unitat
-            <input id="f-callsign" type="text" value="${state.fieldProfile.callsign}" />
+            <input id="f-callsign" type="text" value="${state.fieldProfile.callsign}" ${lockProfileFields ? 'readonly title="Assignat pel perfil oficial"' : ''} />
           </label>
           <label class="field-lbl">Perfil observador
-            <select id="f-role">
+            <select id="f-role" ${lockProfileFields ? 'disabled title="Assignat pel perfil oficial"' : ''}>
               <option value="pvi" ${state.fieldProfile.observerRole === 'pvi' ? 'selected' : ''}>Unitat mòbil PVI</option>
               <option value="tower" ${state.fieldProfile.observerRole === 'tower' ? 'selected' : ''}>Torre / Guaita fixa</option>
               <option value="park_ranger" ${state.fieldProfile.observerRole === 'park_ranger' ? 'selected' : ''}>Guarda de Parc</option>
@@ -217,8 +235,10 @@ function bindFieldEvents(container) {
     if (tId) {
       const tower = getTowerById(tId);
       if (tower) {
-        state.fieldProfile.observerRole = 'tower';
-        state.fieldProfile.callsign = tower.code;
+        if (!(syncService.mode === 'supabase' && !authService.isCoordinator())) {
+          state.fieldProfile.observerRole = 'tower';
+          state.fieldProfile.callsign = tower.code;
+        }
         draft.originLat = tower.lat;
         draft.originLon = tower.lon;
         draft.originUtmX = tower.utm_x;

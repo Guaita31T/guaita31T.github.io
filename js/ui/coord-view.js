@@ -3,7 +3,7 @@
  * validació/ponderació/descart de visuals, agrupació d'entrades, gestió d'estats i exportació.
  * @project Guaita31T
  * @module ui/coord-view
- * @version 2.0.0
+ * @version 2.2.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -165,6 +165,24 @@ function buildShell(container) {
 export function renderCoordView() {
   const container = document.getElementById('view-coord');
   if (!container) return;
+
+  if (syncService.mode === 'supabase' && !authService.isCoordinator()) {
+    initialized = false;
+    container.innerHTML = `
+      <div class="mobile-shell">
+        <div class="card" style="text-align:center;padding:24px;">
+          <h2 style="margin:0 0 8px 0;">Accés restringit a Coordinació</h2>
+          <p style="font-size:0.88rem;color:var(--text-muted);margin:0 0 14px 0;">
+            Només els comptes amb rol <strong>coord</strong> (Sala de Control / CeCor) poden accedir a aquest tauler.
+          </p>
+          <button id="coord-login-gate" class="btn btn-primary">Iniciar sessió professional</button>
+        </div>
+      </div>`;
+    const btn = document.getElementById('coord-login-gate');
+    if (btn) btn.onclick = () => openAuthModal();
+    return;
+  }
+
   if (!initialized) buildShell(container);
 
   const incidents = getFilteredIncidents();

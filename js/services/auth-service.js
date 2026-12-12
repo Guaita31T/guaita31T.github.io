@@ -1,9 +1,9 @@
 /**
- * @fileoverview Gestió de sessió Supabase per a perfils professionals (Coordinació, Torres,
- * PVI, Guardes) i generació de device_hash anònim per al control anti-spam ciutadà.
+ * @fileoverview Gestió de sessió Supabase i control d'accés basat en rols (RBAC) per a
+ * Coordinació, Torres, PVI, Guardes i Ciutadà, amb neteja de caché local en tancar sessió.
  * @project Guaita31T
  * @module services/auth-service
- * @version 2.0.0
+ * @version 2.2.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -11,6 +11,7 @@
 
 import { SUPABASE_CONFIG, hasSupabaseCredentials } from '../config/supabase-config.js';
 import { state, notifyState } from '../core/state.js';
+import { offlineStorage } from './storage-offline.js';
 
 let client = null;
 
@@ -51,11 +52,18 @@ export const authService = {
       await this.loadProfile();
     }
 
-    sb.auth.onAuthStateChange(async (_event, session) => {
+    sb.auth.onAuthStateChange(async (event, session) => {
       this.user = session?.user || null;
       this.profile = null;
-      if (this.user) await this.loadProfile();
-      notifyState('auth_changed');
+      if (this.user) {
+        await this.loadProfile();
+        notifyState(event === 'SIGNED_IN' ? 'auth_signed_in' : 'auth_changed');
+      } else {
+        state.incidents = [];
+        state.sightings = [];
+        state.selectedIncidentId = null;
+        notifyState('auth_signed_out');
+      }
     });
 
     return this.profile;
@@ -76,6 +84,7 @@ export const authService = {
       state.fieldProfile.callsign = data.callsign;
       state.fieldProfile.observerRole = data.role === 'coord' ? 'pvi' : data.role;
       state.fieldProfile.sectorId = data.sector_id;
+      state.fieldProfile.towerId = data.default_tower_id || null;
     }
     return this.profile;
   },
@@ -86,17 +95,27 @@ export const authService = {
     const { data, error } = await sb.auth.signInWithPassword({ email, password });
     if (error) throw error;
     this.user = data.user;
-    await this.loadProfile();
+    const profile = await this.loadProfile();
+    if (!profile || !profile.is_active) {
+      await sb.auth.signOut();
+      this.user = null;
+      this.profile = null;
+      throw new Error('Aquest compte no té un perfil operatiu actiu assignat a public.profiles.');
+    }
     notifyState('auth_signed_in');
     return this.profile;
   },
 
   async signOut() {
     const sb = getSupabaseClient();
-    if (!sb) return;
-    await sb.auth.signOut();
+    if (sb) await sb.auth.signOut();
     this.user = null;
     this.profile = null;
+    state.incidents = [];
+    state.sightings = [];
+    state.selectedIncidentId = null;
+    await offlineStorage.clearOperationalData();
+    state.offlineQueueCount = 0;
     notifyState('auth_signed_out');
   },
 
@@ -106,5 +125,19 @@ export const authService = {
 
   isCoordinator() {
     return Boolean(this.profile && this.profile.is_active && this.profile.role === 'coord');
+  },
+
+  getAllowedViews(syncMode) {
+    if (syncMode === 'simulator') return ['coord', 'field', 'citizen'];
+    if (!this.isAuthenticatedStaff()) return ['citizen'];
+    if (this.isCoordinator()) return ['coord', 'field', 'citizen'];
+    return ['field'];
+  },
+
+  getDefaultView(syncMode) {
+    if (syncMode === 'simulator') return 'coord';
+    if (!this.isAuthenticatedStaff()) return 'citizen';
+    if (this.isCoordinator()) return 'coord';
+    return 'field';
   }
 };

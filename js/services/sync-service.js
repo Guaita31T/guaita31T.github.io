@@ -4,7 +4,7 @@
  * - SupabaseAdapter: PostgreSQL + Supabase Realtime + Storage privat + cua offline IndexedDB.
  * @project Guaita31T
  * @module services/sync-service
- * @version 2.0.0
+ * @version 2.2.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -56,6 +56,8 @@ class SimulatorAdapter {
     recomputeAllTriangulations();
     notifyState('bootstrap');
   }
+
+  disconnectRealtime() {}
 
   broadcast(type, payload) {
     if (this.channel && navigator.onLine) {
@@ -245,7 +247,16 @@ class SupabaseAdapter {
 
     await authService.init();
 
-    if (!navigator.onLine || !authService.isAuthenticatedStaff()) {
+    // Si no està autenticat com a staff (ciutadà anònim), no carreguem cap dada operativa
+    if (!authService.isAuthenticatedStaff()) {
+      state.incidents = [];
+      state.sightings = [];
+      state.selectedIncidentId = null;
+      notifyState('bootstrap');
+      return;
+    }
+
+    if (!navigator.onLine) {
       const [localInc, localSights] = await Promise.all([
         offlineStorage.getAllIncidents(),
         offlineStorage.getAllSightings()
@@ -314,6 +325,14 @@ class SupabaseAdapter {
         notifyState('rt_sighting');
       })
       .subscribe();
+  }
+
+  disconnectRealtime() {
+    const sb = getSupabaseClient();
+    if (sb && this.realtimeChannel) {
+      sb.removeChannel(this.realtimeChannel);
+      this.realtimeChannel = null;
+    }
   }
 
   broadcast() {}
