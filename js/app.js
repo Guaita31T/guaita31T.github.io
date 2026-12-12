@@ -3,7 +3,7 @@
  * accés diferenciat Coordinació vs Vigilant / Agent, Mode Dia/Nit, avís acústic i offline.
  * @project Guaita31T
  * @module app
- * @version 2.8.2
+ * @version 3.0.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -15,6 +15,7 @@ import { offlineStorage } from './services/storage-offline.js';
 import { syncService } from './services/sync-service.js';
 import { authService } from './services/auth-service.js';
 import { audioAlert } from './services/audio-alert.js';
+import { pwaInstall, openAboutModal } from './services/pwa-install.js';
 import { loadDibaDemoScenarios } from './services/simulator.js';
 import { openAuthModal } from './ui/auth-modal.js';
 import { renderCoordView } from './ui/coord-view.js';
@@ -145,6 +146,19 @@ async function bootstrap() {
     navigator.serviceWorker.register('./sw.js').catch((err) => {
       console.warn('[SW] Registre omès:', err.message);
     });
+  }
+
+  pwaInstall.init();
+
+  const brandBtn = document.getElementById('brand-about-btn');
+  if (brandBtn) {
+    brandBtn.onclick = () => openAboutModal();
+    brandBtn.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openAboutModal();
+      }
+    };
   }
 
   document.querySelectorAll('.role-tab').forEach((btn) => {

@@ -899,3 +899,15 @@ input, select, textarea {
   border: 1px solid var(--border);
   margin: 0 auto;
 }
+
+/* Guia d'instal·lació PWA v3.0.0 */
+.install-steps {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--text);
+  line-height: 1.4;
+}

@@ -1,7 +1,8 @@
 {
+  "id": "./",
   "name": "Guaita31T — Triangulació Forestal Col·laborativa",
   "short_name": "Guaita31T",
-  "description": "Sistema PWA de triangulació col·laborativa en temps real de columnes de fum en coordenades ETRS89 UTM 31T.",
+  "description": "Sistema PWA de triangulació col·laborativa en temps real de columnes de fum en coordenades oficials ETRS89 UTM 31T.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
@@ -9,19 +10,63 @@
   "background_color": "#0F172A",
   "theme_color": "#C8102E",
   "lang": "ca",
-  "categories": ["navigation", "utilities", "productivity"],
+  "categories": [
+    "navigation",
+    "utilities",
+    "productivity"
+  ],
   "icons": [
+    {
+      "src": "assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
     {
       "src": "assets/icons/icon-192.svg",
       "sizes": "192x192",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Accés Vigilant / Agent",
+      "short_name": "Agent",
+      "description": "Obrir directament l'accés operatiu de camp",
+      "url": "./?acc=agent",
+      "icons": [
+        {
+          "src": "assets/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     },
     {
-      "src": "assets/icons/icon-512.svg",
-      "sizes": "512x512",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "name": "Accés Coordinació",
+      "short_name": "Coordinació",
+      "description": "Obrir directament la Sala de Control",
+      "url": "./?acc=coord",
+      "icons": [
+        {
+          "src": "assets/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }

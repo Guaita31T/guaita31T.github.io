@@ -2,14 +2,14 @@
  * @fileoverview Service Worker de Guaita31T: App Shell offline i memòria cau de tessel·les ICGC/OSM.
  * @project Guaita31T
  * @module sw
- * @version 2.9.1
+ * @version 3.0.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
-const SHELL_CACHE = 'guaita31t-shell-v2.9.1';
-const TILES_CACHE = 'guaita31t-tiles-v2.9.1';
+const SHELL_CACHE = 'guaita31t-shell-v3.0.0';
+const TILES_CACHE = 'guaita31t-tiles-v3.0.0';
 const MAX_TILES_CACHED = 600;
 
 const APP_SHELL_ASSETS = [
@@ -18,6 +18,10 @@ const APP_SHELL_ASSETS = [
   './manifest.json',
   './assets/icons/icon-192.svg',
   './assets/icons/icon-512.svg',
+  './assets/icons/icon-180.png',
+  './assets/icons/icon-192.png',
+  './assets/icons/icon-512.png',
+  './assets/icons/icon-maskable-512.png',
   './css/tokens.css',
   './css/layout.css',
   './css/components.css',
@@ -36,6 +40,7 @@ const APP_SHELL_ASSETS = [
   './js/map/offline-radar.js',
   './js/services/auth-service.js',
   './js/services/audio-alert.js',
+  './js/services/pwa-install.js',
   './js/services/storage-offline.js',
   './js/services/sync-service.js',
   './js/services/simulator.js',

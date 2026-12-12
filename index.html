@@ -9,6 +9,12 @@
 
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./assets/icons/icon-192.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./assets/icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/icon-180.png" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Guaita31T" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
   <link rel="stylesheet" href="./css/tokens.css" />
   <link rel="stylesheet" href="./css/layout.css" />
@@ -17,7 +23,7 @@
 </head>
 <body>
   <header class="topbar" role="banner">
-    <div class="brand">
+    <div id="brand-about-btn" class="brand" role="button" tabindex="0" style="cursor:pointer;" title="Informació, versió i propietat intel·lectual de Guaita31T">
       <span class="brand-badge" aria-hidden="true">31T</span>
       <div>
         <h1 class="brand-title">Guaita31T</h1>
@@ -38,6 +44,7 @@
       <button id="btn-login-coord" class="btn btn-ghost hidden" title="Accés exclusiu Sala de Control / Coordinació">Accés Coordinació</button>
       <button id="auth-user-btn" class="btn btn-ghost hidden" title="Perfil i tancament de sessió">Sessió</button>
       <button id="sound-toggle" class="btn btn-ghost hidden" title="Activar o silenciar l'avís acústic de visuals noves">So ON</button>
+      <button id="btn-install-app" class="btn btn-ghost hidden" title="Instal·lar Guaita31T com a aplicació al dispositiu">Instal·lar App</button>
       <button id="theme-toggle" class="btn btn-ghost" title="Canviar Mode Dia / Mode Nit">Mode Nit</button>
     </div>
   </header>

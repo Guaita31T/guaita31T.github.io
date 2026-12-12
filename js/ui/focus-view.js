@@ -4,7 +4,7 @@
  * i mòbil (obertura directa a OsmAnd/OruxMaps via geo: + GPS en directe).
  * @project Guaita31T
  * @module ui/focus-view
- * @version 2.9.0
+ * @version 3.0.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -37,7 +37,7 @@ function escapeXml(str = '') {
 function downloadSingleFocusGpx({ lat, lon, radiusM, code, muni, utmText }) {
   const desc = `${code}${muni ? ` · ${muni}` : ''} | ETRS89 ${utmText}${radiusM > 0 ? ` (±${Math.round(radiusM)} m)` : ''}`;
   const gpx = `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Guaita31T v2.9.0" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="Guaita31T v3.0.0" xmlns="http://www.topografix.com/GPX/1/1">
   <metadata>
     <name>${escapeXml(`Guaita31T · ${code}`)}</name>
     <time>${new Date().toISOString()}</time>
