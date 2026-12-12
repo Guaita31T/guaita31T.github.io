@@ -1,11 +1,12 @@
 /**
- * @fileoverview Generador d'escenaris realistes per a demostracions institucionals (DIBA / PVI):
- * 1) Triangulació oficial creuada al Vallès / Collserola.
- * 2) Alerta preliminar ciutadana a l'Ordal / Baix Llobregat (per provar el pas a Oficial).
- * 3) Incident amb 3 visuals i 1 outlier a la Catalunya Central (Bages).
+ * @fileoverview Generador d'escenaris realistes per a demostracions institucionals (DIBA / PVI)
+ * utilitzant exclusivament les torres reals del catàleg oficial (Collserola/AMB i DIBA):
+ * 1) Triangulació oficial creuada al Vallès / Collserola (T-L, T-M i PVI).
+ * 2) Alerta preliminar ciutadana a Corbera / Vallirana (confirmable amb T-J i T-K).
+ * 3) Incident amb 3 visuals i 1 outlier al Baix Montseny (T-CELLECS i T-SANTELIES).
  * @project Guaita31T
  * @module services/simulator
- * @version 2.0.0
+ * @version 2.9.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -73,11 +74,11 @@ export async function loadDibaDemoScenarios() {
   state.incidents = [];
   state.sightings = [];
 
-  const tCollserola = getTowerById('t-collserola');
-  const tPuigCreu = getTowerById('t-puigcreu');
+  const tL = getTowerById('t-l');
+  const tM = getTowerById('t-m');
+  const tObac = getTowerById('t-obac');
   const tCellecs = getTowerById('t-cellecs');
-  const tMontserrat = getTowerById('t-santjeroni');
-  const tCastelltallat = getTowerById('t-castelltallat');
+  const tSantElies = getTowerById('t-santelies');
 
   const inc1 = await syncService.pushIncident({
     code: 'G31T-2026-0101',
@@ -85,27 +86,27 @@ export async function loadDibaDemoScenarios() {
     sectorId: 'METRO_NORD',
     comarca: 'Vallès Occidental',
     status: 'en_verificacio',
-    assigned_unit: 'PVI-MN-04',
-    notes: 'Creuament òptim de 2 torres fixes i 1 unitat mòbil. Visual ciutadana pendent com a referència.'
+    assigned_unit: 'AG-MN-01',
+    notes: 'Creuament òptim de 2 torres reals (T-L i T-M) i 1 unitat mòbil. Visual ciutadana pendent com a referència.'
   });
   const fire1 = { lat: 41.5255, lon: 2.0785 };
 
   await syncService.pushSighting(createSimulatedSighting({
-    incidentId: inc1.id, callsign: tCollserola.code, role: 'tower',
-    originLat: tCollserola.lat, originLon: tCollserola.lon,
+    incidentId: inc1.id, callsign: tL.code, role: 'tower',
+    originLat: tL.lat, originLon: tL.lon,
     targetLat: fire1.lat, targetLon: fire1.lon, errorDeg: 0.4, gpsAcc: 1, minutesAgo: 6,
-    smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'inclinada', ventDir: 'NE', densitat: 'densa', baseFocus: 'unic', distanciaEst: '>10km', tipusAparent: 'forestal', alineacions: 'Rere carena Cerdanyola, direcció Sant Quirze' }
+    smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'inclinada', ventDir: 'NE', densitat: 'densa', baseFocus: 'unic', distanciaEst: '5-10km', tipusAparent: 'forestal', alineacions: 'Rere carena Cerdanyola, direcció Sant Quirze' }
   }));
 
   await syncService.pushSighting(createSimulatedSighting({
-    incidentId: inc1.id, callsign: tPuigCreu.code, role: 'tower',
-    originLat: tPuigCreu.lat, originLon: tPuigCreu.lon,
+    incidentId: inc1.id, callsign: tM.code, role: 'tower',
+    originLat: tM.lat, originLon: tM.lon,
     targetLat: fire1.lat, targetLon: fire1.lon, errorDeg: -0.6, gpsAcc: 1, minutesAgo: 4,
-    smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'inclinada', ventDir: 'NE', densitat: 'mitjana', baseFocus: 'unic', distanciaEst: '>10km', tipusAparent: 'forestal', alineacions: 'A la dreta de Sabadell sud' }
+    smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'inclinada', ventDir: 'NE', densitat: 'mitjana', baseFocus: 'unic', distanciaEst: '5-10km', tipusAparent: 'forestal', alineacions: 'A la dreta de Sabadell sud' }
   }));
 
   await syncService.pushSighting(createSimulatedSighting({
-    incidentId: inc1.id, callsign: 'PVI-MN-04', role: 'pvi',
+    incidentId: inc1.id, callsign: 'AG-MN-01', role: 'pvi',
     originLat: 41.5410, originLon: 2.1380,
     targetLat: fire1.lat, targetLon: fire1.lon, errorDeg: 1.2, gpsAcc: 8, minutesAgo: 2,
     smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'bolet', densitat: 'densa', baseFocus: 'unic', distanciaEst: '5-10km', tipusAparent: 'forestal', alineacions: 'Vessant nord autopista AP-7' }
@@ -120,66 +121,66 @@ export async function loadDibaDemoScenarios() {
 
   const inc2 = await syncService.pushIncident({
     code: 'G31T-2026-0102',
-    title: 'Avís Preliminar — Vallirana / Ordal',
+    title: 'Avís Preliminar — Corbera / Vallirana',
     sectorId: 'METRO_SUD',
     comarca: 'Baix Llobregat',
     status: 'detectat',
     assigned_unit: '',
     notes: 'Generat automàticament per 2 avisos ciutadans. Pendent de visual professional o validació.'
   });
-  const fire2 = { lat: 41.3850, lon: 1.9210 };
+  const fire2 = { lat: 41.3850, lon: 1.9450 };
 
   await syncService.pushSighting(createSimulatedSighting({
     incidentId: inc2.id, callsign: 'CIUTADA-119', role: 'citizen',
-    originLat: 41.4090, originLon: 1.9580,
+    originLat: 41.4090, originLon: 1.9780,
     targetLat: fire2.lat, targetLon: fire2.lon, errorDeg: -2.1, gpsAcc: 18, validationStatus: 'pendent', minutesAgo: 5,
     smokeCant: { color: 'blanc', evolucio: 'estable', tipusAparent: 'desconegut', alineacions: 'Fum blanc darrere urbanització' }
   }));
 
   await syncService.pushSighting(createSimulatedSighting({
     incidentId: inc2.id, callsign: 'CIUTADA-304', role: 'citizen',
-    originLat: 41.3660, originLon: 1.8820,
+    originLat: 41.3660, originLon: 1.9020,
     targetLat: fire2.lat, targetLon: fire2.lon, errorDeg: 2.8, gpsAcc: 24, validationStatus: 'pendent', minutesAgo: 3,
     smokeCant: { color: 'gris_clar', evolucio: 'augment', tipusAparent: 'forestal', alineacions: 'Des de mirador N-340' }
   }));
 
   const inc3 = await syncService.pushIncident({
     code: 'G31T-2026-0103',
-    title: 'Columna Bages Sud — Prova Outlier',
-    sectorId: 'CAT_CENTRAL',
-    comarca: 'Bages',
+    title: 'Columna Baix Montseny — Prova Outlier',
+    sectorId: 'METRO_NORD',
+    comarca: 'Vallès Oriental',
     status: 'en_verificacio',
-    assigned_unit: 'GP-SANTLL',
+    assigned_unit: 'GP-MONTSENY',
     notes: 'Demostració de filtre LOO: la unitat mòbil presenta error magnètic (+24°) i és exclosa automàticament.'
   });
-  const fire3 = { lat: 41.7010, lon: 1.7750 };
+  const fire3 = { lat: 41.6480, lon: 2.4150 };
 
   await syncService.pushSighting(createSimulatedSighting({
-    incidentId: inc3.id, callsign: tMontserrat.code, role: 'tower',
-    originLat: tMontserrat.lat, originLon: tMontserrat.lon,
+    incidentId: inc3.id, callsign: tCellecs.code, role: 'tower',
+    originLat: tCellecs.lat, originLon: tCellecs.lon,
     targetLat: fire3.lat, targetLon: fire3.lon, errorDeg: 0.3, gpsAcc: 1, minutesAgo: 7,
     smokeCant: { color: 'gris_fosc', evolucio: 'estable', forma: 'vertical', densitat: 'mitjana', baseFocus: 'unic', tipusAparent: 'forestal' }
   }));
 
   await syncService.pushSighting(createSimulatedSighting({
-    incidentId: inc3.id, callsign: tCastelltallat.code, role: 'tower',
-    originLat: tCastelltallat.lat, originLon: tCastelltallat.lon,
+    incidentId: inc3.id, callsign: tSantElies.code, role: 'tower',
+    originLat: tSantElies.lat, originLon: tSantElies.lon,
     targetLat: fire3.lat, targetLon: fire3.lon, errorDeg: -0.5, gpsAcc: 1, minutesAgo: 6,
     smokeCant: { color: 'gris_fosc', evolucio: 'estable', forma: 'vertical', densitat: 'mitjana', baseFocus: 'unic', tipusAparent: 'forestal' }
   }));
 
   await syncService.pushSighting(createSimulatedSighting({
-    incidentId: inc3.id, callsign: 'PVI-CC-02 (Error Mag.)', role: 'pvi',
-    originLat: 41.6780, originLon: 1.8620,
+    incidentId: inc3.id, callsign: 'AG-VO-02 (Error Mag.)', role: 'pvi',
+    originLat: 41.6150, originLon: 2.3420,
     targetLat: fire3.lat, targetLon: fire3.lon, errorDeg: 24.0, gpsAcc: 14, minutesAgo: 4,
     smokeCant: { color: 'gris_clar', alineacions: 'Lectura presa al costat del vehicle (possible interferència)' }
   }));
 
   await syncService.pushSighting(createSimulatedSighting({
-    incidentId: null, callsign: tCellecs.code, role: 'tower',
-    originLat: tCellecs.lat, originLon: tCellecs.lon,
+    incidentId: null, callsign: tObac.code, role: 'tower',
+    originLat: tObac.lat, originLon: tObac.lon,
     targetLat: fire1.lat, targetLon: fire1.lon, errorDeg: 0.7, gpsAcc: 1, minutesAgo: 1,
-    smokeCant: { color: 'gris_fosc', evolucio: 'augment', densitat: 'mitjana', tipusAparent: 'forestal', alineacions: "Columna llunyana cap a l'Oest" }
+    smokeCant: { color: 'gris_fosc', evolucio: 'augment', densitat: 'mitjana', tipusAparent: 'forestal', alineacions: "Columna visible cap al Sud-Est" }
   }));
 
   state.selectedIncidentId = inc1.id;
@@ -188,35 +189,35 @@ export async function loadDibaDemoScenarios() {
 }
 
 export async function injectLiveProfessionalConfirmation(incidentId) {
-  const tOrdal = getTowerById('t-ordal');
-  const tVicenc = getTowerById('t-puigvicenc');
-  const fire2 = { lat: 41.3850, lon: 1.9210 };
+  const tJ = getTowerById('t-j');
+  const tK = getTowerById('t-k');
+  const fire2 = { lat: 41.3850, lon: 1.9450 };
 
   await syncService.pushSighting(createSimulatedSighting({
     incidentId,
-    callsign: tOrdal.code,
+    callsign: tJ.code,
     role: 'tower',
-    originLat: tOrdal.lat,
-    originLon: tOrdal.lon,
+    originLat: tJ.lat,
+    originLon: tJ.lon,
     targetLat: fire2.lat,
     targetLon: fire2.lon,
     errorDeg: 0.3,
     gpsAcc: 1,
     minutesAgo: 0,
-    smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'inclinada', ventDir: 'SE', densitat: 'densa', baseFocus: 'unic', tipusAparent: 'forestal', alineacions: 'Confirmat des de torre Ordal' }
+    smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'inclinada', ventDir: 'SE', densitat: 'densa', baseFocus: 'unic', tipusAparent: 'forestal', alineacions: "Confirmat des de Torre J (Creu d'Aregall)" }
   }));
 
   await syncService.pushSighting(createSimulatedSighting({
     incidentId,
-    callsign: tVicenc.code,
+    callsign: tK.code,
     role: 'tower',
-    originLat: tVicenc.lat,
-    originLon: tVicenc.lon,
+    originLat: tK.lat,
+    originLon: tK.lon,
     targetLat: fire2.lat,
     targetLon: fire2.lon,
     errorDeg: -0.4,
     gpsAcc: 1,
     minutesAgo: 0,
-    smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'inclinada', ventDir: 'SE', densitat: 'densa', baseFocus: 'unic', tipusAparent: 'forestal', alineacions: 'Creuament confirmat des de Puig Vicenç' }
+    smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'inclinada', ventDir: 'SE', densitat: 'densa', baseFocus: 'unic', tipusAparent: 'forestal', alineacions: "Creuament confirmat des de Torre K (Puig d'Olorda)" }
   }));
 }

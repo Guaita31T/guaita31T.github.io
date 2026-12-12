@@ -1,6 +1,6 @@
 -- =============================================================================
 -- Guaita31T — Esquema PostgreSQL / PostGIS, Seguretat RLS, Auditoria i Realtime
--- @version 2.9.0
+-- @version 2.9.1
 -- @author Lluís Calsina Pipó - Guaita31T
 -- @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
 -- @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -356,21 +356,45 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.incidents;
 ALTER PUBLICATION supabase_realtime ADD TABLE public.sightings;
 ALTER PUBLICATION supabase_realtime ADD TABLE public.fixed_points;
 
--- 12. CÀRREGA INICIAL DE LES 8 TORRES REALS DE LA PROVÍNCIA DE BARCELONA (ETRS89 UTM 31T)
-INSERT INTO public.fixed_points (code, name, sector_id, sector_name, comarca, lat, lon, utm_x, utm_y, elevation_m)
+-- 12. CÀRREGA INICIAL DE LES 21 TORRES REALS (XARXA COLLSEROLA/AMB I XARXA DIBA · ETRS89 UTM 31T)
+INSERT INTO public.fixed_points (code, name, sector_id, sector_name, comarca, lat, lon, utm_x, utm_y, elevation_m, is_active)
 SELECT
   v.code, v.name, v.sector_id, v.sector_name, v.comarca, v.lat, v.lon,
   ROUND(ST_X(ST_Transform(ST_SetSRID(ST_MakePoint(v.lon, v.lat), 4326), 25831))::numeric, 1),
   ROUND(ST_Y(ST_Transform(ST_SetSRID(ST_MakePoint(v.lon, v.lat), 4326), 25831))::numeric, 1),
-  v.elevation_m
+  v.elevation_m,
+  true
 FROM (VALUES
-  ('T-FOXTROT',    'Torre de Collserola (Foxtrot)', 'METRO_NORD',  'Metropolità Nord',  'Barcelonès',                    41.417222, 2.114167,  445),
-  ('T-CELLECS',    'Turó de Céllecs',               'METRO_NORD',  'Metropolità Nord',  'Vallès Oriental / Maresme',     41.556944, 2.338333,  536),
-  ('T-PUIGCREU',   'Puig de la Creu',               'METRO_NORD',  'Metropolità Nord',  'Vallès Occidental',             41.629167, 2.101111,  668),
-  ('T-MONTNEGRE',  'Turó Gros (Montnegre)',         'METRO_NORD',  'Metropolità Nord',  'Vallès Oriental / Maresme',     41.660556, 2.577222,  766),
-  ('T-AGULLES',    'Puig d''Agulles (Ordal)',       'METRO_SUD',   'Metropolità Sud',   'Baix Llobregat / Alt Penedès',  41.408056, 1.885000,  653),
-  ('T-PVICENC',    'Puig Vicenç',                   'METRO_SUD',   'Metropolità Sud',   'Baix Llobregat / Garraf',       41.402432, 1.946667,  468),
-  ('T-CASTELLT',   'Castelltallat',                 'CAT_CENTRAL', 'Catalunya Central', 'Bages',                         41.793889, 1.632500,  889),
-  ('T-MONTSERRAT', 'Montserrat (Sant Jeroni)',      'CAT_CENTRAL', 'Catalunya Central', 'Bages / Anoia',                 41.605278, 1.811389, 1236)
+  ('T-A', 'Torre A - Turó de Galzeran', 'METRO_NORD', 'Metropolità Nord', 'Maresme / Vallès Oriental', 41.504217, 2.266139, 484),
+  ('T-B', 'Torre B - Can Ruti (Badalona)', 'METRO_NORD', 'Metropolità Nord', 'Barcelonès', 41.492147, 2.229276, 305),
+  ('T-C', 'Torre C - Turó de la Guinarda', 'METRO_NORD', 'Metropolità Nord', 'Barcelonès', 41.466109, 2.202763, 354),
+  ('T-E', 'Torre E - Turó de Valldaura', 'METRO_NORD', 'Metropolità Nord', 'Barcelonès', 41.444633, 2.132847, 421),
+  ('T-G', 'Torre G - Sant Pere Màrtir', 'METRO_NORD', 'Metropolità Nord', 'Barcelonès', 41.393955, 2.097662, 399),
+  ('T-I', 'Torre I - Turó del Fumet (Les Planes)', 'METRO_NORD', 'Metropolità Nord', 'Vallès Occidental', 41.438206, 2.087101, 377),
+  ('T-J', 'Torre J - Creu d''Aregall (Corbera)', 'METRO_SUD', 'Metropolità Sud', 'Baix Llobregat', 41.432491, 1.915245, 550),
+  ('T-K', 'Torre K - Puig d''Olorda', 'METRO_SUD', 'Metropolità Sud', 'Baix Llobregat', 41.412181, 2.055016, 436),
+  ('T-L', 'Torre L - Puig de la Guàrdia', 'METRO_NORD', 'Metropolità Nord', 'Vallès Occidental', 41.476679, 2.136205, 196),
+  ('T-M', 'Torre M - Puig Madrona', 'METRO_NORD', 'Metropolità Nord', 'Vallès Occidental', 41.451287, 2.024075, 341),
+  ('T-R', 'Torre R - Romeo (Sant Boi)', 'METRO_SUD', 'Metropolità Sud', 'Baix Llobregat', 41.344903, 1.987576, 293),
+  ('T-S', 'Torre S - Gavà', 'METRO_SUD', 'Metropolità Sud', 'Baix Llobregat', 41.316267, 1.947134, 315),
+  ('T-TALAIA', 'La Talaia', 'METRO_SUD', 'Metropolità Sud', 'Garraf / Alt Penedès', 41.246739, 1.669797, 268),
+  ('T-CARBONELL', 'Puig d''en Carbonell', 'METRO_SUD', 'Metropolità Sud', 'Garraf', 41.272685, 1.817671, 326),
+  ('T-ALIGA', 'Puig de l''Àliga', 'METRO_SUD', 'Metropolità Sud', 'Alt Penedès / Garraf', 41.284488, 1.697911, 464),
+  ('T-PUIGMOLA', 'Puig de la Mola (Garraf)', 'METRO_SUD', 'Metropolità Sud', 'Baix Llobregat / Garraf', 41.319265, 1.847781, 534),
+  ('T-BALDIRI', 'Sant Baldiri / Turó d''en Baldiri', 'METRO_NORD', 'Metropolità Nord', 'Maresme', 41.508240, 2.329220, 427),
+  ('T-RAIGUER', 'Torre del Raiguer', 'METRO_NORD', 'Metropolità Nord', 'Vallès Oriental', 41.552541, 2.259463, 443),
+  ('T-CELLECS', 'Turó de Céllecs', 'METRO_NORD', 'Metropolità Nord', 'Vallès Oriental / Maresme', 41.559296, 2.337922, 536),
+  ('T-OBAC', 'Torre de l''Obac', 'METRO_NORD', 'Metropolità Nord', 'Vallès Occidental', 41.629396, 1.963826, 924),
+  ('T-SANTELIES', 'Turó de Sant Elies (Montseny)', 'METRO_NORD', 'Metropolità Nord', 'Vallès Oriental', 41.729963, 2.379689, 999)
 ) AS v(code, name, sector_id, sector_name, comarca, lat, lon, elevation_m)
-ON CONFLICT (code) DO NOTHING;
+ON CONFLICT (code) DO UPDATE SET
+  name = EXCLUDED.name,
+  sector_id = EXCLUDED.sector_id,
+  sector_name = EXCLUDED.sector_name,
+  comarca = EXCLUDED.comarca,
+  lat = EXCLUDED.lat,
+  lon = EXCLUDED.lon,
+  utm_x = EXCLUDED.utm_x,
+  utm_y = EXCLUDED.utm_y,
+  elevation_m = EXCLUDED.elevation_m,
+  is_active = true;

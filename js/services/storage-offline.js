@@ -3,7 +3,7 @@
  * emmagatzematge d'incidents, visuals, torres dinàmiques, perfils, auditoria local i preferències.
  * @project Guaita31T
  * @module services/storage-offline
- * @version 2.9.0
+ * @version 2.9.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -84,6 +84,17 @@ export const offlineStorage = {
   },
   async getAllTowers() {
     return runTx('towers', 'readonly', (s) => s.getAll());
+  },
+  async replaceAllTowers(towers = []) {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('towers', 'readwrite');
+      const store = tx.objectStore('towers');
+      store.clear();
+      for (const t of towers) store.put(t);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
   },
   async saveProfile(profile) {
     return runTx('profiles', 'readwrite', (s) => s.put(profile));

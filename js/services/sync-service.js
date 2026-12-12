@@ -5,7 +5,7 @@
  * - Suporta catàleg dinàmic de torres (`fixed_points`), fusió d'incidents i gestió de personal (`profiles`).
  * @project Guaita31T
  * @module services/sync-service
- * @version 2.9.0
+ * @version 2.9.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -30,7 +30,7 @@ const DEMO_PROFILES = [
   { id: 'sim-coord-1', callsign: 'CECAT', role: 'coord', sector_id: 'METRO_NORD', default_tower_id: null, is_active: true },
   { id: 'sim-pvi-1', callsign: 'AG-MN-01', role: 'pvi', sector_id: 'METRO_NORD', default_tower_id: null, is_active: true },
   { id: 'sim-pvi-2', callsign: 'AG-MS-02', role: 'pvi', sector_id: 'METRO_SUD', default_tower_id: null, is_active: true },
-  { id: 'sim-tower-1', callsign: 'T-FOXTROT', role: 'tower', sector_id: 'METRO_NORD', default_tower_id: 't-collserola', is_active: true },
+  { id: 'sim-tower-1', callsign: 'T-OBAC', role: 'tower', sector_id: 'METRO_NORD', default_tower_id: 't-obac', is_active: true },
   { id: 'sim-ranger-1', callsign: 'GP-SANTLL', role: 'park_ranger', sector_id: 'METRO_NORD', default_tower_id: null, is_active: true }
 ];
 
@@ -87,11 +87,14 @@ class SimulatorAdapter {
     state.incidents = incidents.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
     state.sightings = sightings.sort((a, b) => new Date(b.captured_at) - new Date(a.captured_at));
 
-    if (savedTowers.length > 0) {
+    const hasLegacyDemoTowers = savedTowers.some((t) =>
+      ['T-FOXTROT', 'T-PUIGCREU', 'T-MONTNEGRE', 'T-AGULLES', 'T-PVICENC', 'T-CASTELLT', 'T-MONTSERRAT'].includes(t.code)
+    );
+    if (savedTowers.length > 0 && !hasLegacyDemoTowers) {
       state.towers = savedTowers.map(normalizeTowerRecord).sort((a, b) => a.code.localeCompare(b.code));
     } else {
       state.towers = TOWERS_CATALOG.map((t) => ({ ...t }));
-      await Promise.all(state.towers.map((t) => offlineStorage.saveTower(t)));
+      await offlineStorage.replaceAllTowers(state.towers);
     }
 
     if (savedProfiles.length > 0) {
@@ -504,7 +507,7 @@ class SupabaseAdapter {
       const { data, error } = await sb.from('fixed_points').select('*').order('code', { ascending: true });
       if (!error && Array.isArray(data) && data.length > 0) {
         state.towers = data.map(normalizeTowerRecord);
-        await Promise.all(state.towers.map((t) => offlineStorage.saveTower(t)));
+        await offlineStorage.replaceAllTowers(state.towers);
         notifyState('towers_updated');
         return state.towers;
       }

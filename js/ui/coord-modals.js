@@ -7,7 +7,7 @@
  * - Control de personal / agents sense SQL (public.profiles)
  * @project Guaita31T
  * @module ui/coord-modals
- * @version 2.9.0
+ * @version 2.9.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -128,7 +128,7 @@ export function openRadioSightingModal(defaultIncidentId = null, prefill = null)
 
         <div class="form-grid">
           <label class="field-lbl">Indicatiu unitat / torre
-            <input id="r-callsign" type="text" required value="${draft.callsign}" placeholder="Ex. T-PUIGCREU o ADF-247" />
+            <input id="r-callsign" type="text" required value="${draft.callsign}" placeholder="Ex. T-OBAC o ADF-247" />
           </label>
           <label class="field-lbl">Rol observador
             <select id="r-role">

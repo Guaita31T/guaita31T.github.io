@@ -15,6 +15,6 @@ INSERT INTO public.profiles (id, callsign, role, sector_id)
 VALUES
   ('<UUID_AGENT_01>', 'AG-MN-01', 'pvi', 'METRO_NORD'),
   ('<UUID_AGENT_02>', 'AG-MN-02', 'pvi', 'METRO_NORD'),
-  ('<UUID_TORRE_FOXTROT>', 'T-FOXTROT', 'tower', 'METRO_NORD'),
+  ('<UUID_TORRE_OBAC>', 'T-OBAC', 'tower', 'METRO_NORD'),
   ('<UUID_GUARDA_PARC>', 'GP-SANTLL', 'park_ranger', 'METRO_NORD')
 ON CONFLICT (id) DO UPDATE SET callsign = EXCLUDED.callsign, role = EXCLUDED.role, sector_id = EXCLUDED.sector_id;

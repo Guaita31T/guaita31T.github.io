@@ -1,4 +1,4 @@
-# Guaita31T (v2.9.0)
+# Guaita31T (v2.9.1)
 
 **Aplicació Web Progressiva (PWA) per a la triangulació col·laborativa en temps real de columnes de fum i detecció primerenca d'incendis forestals en coordenades oficials ETRS89 UTM Fus 31T.**
 
@@ -6,7 +6,7 @@ Dissenyada específicament per al protocol operatiu del **Programa de Vigilànci
 
 ---
 
-## Funcionalitats principals (v2.9.0)
+## Funcionalitats principals (v2.9.1)
 
 ### 1. Control d'Accés Diferenciat per Rols (RBAC UI + Seguretat RLS)
 * **Sense sessió (Ciutadà):** Interfície institucional neta en 3 passos sense emojis, accés directe `tel:112`, càmera HUD i control anti-spam en client i servidor (60 s per dispositiu).
@@ -36,21 +36,21 @@ Dissenyada específicament per al protocol operatiu del **Programa de Vigilànci
 * **Copyright:** © 2026 Lluís Calsina Pipó. Tots els drets reservats.
 * **Llicència:** Programari propietari preparat per a inscripció al **Registre de la Propietat Intel·lectual (RPI)**.
 
-## Millores v2.9.0 (Versió definitiva pre-RPI)
+## Millores v2.9.1 (Versió definitiva pre-RPI)
 * **Etiquetes ortogràficament netes (`js/core/labels.js`):** Estats d'incident (*Detectat, En verificació, Confirmat, Falsa alarma, Tancat*), validacions i Cant de Columna sense barres baixes a tota la interfície i exportacions.
 * **Despatx directe a Equips d'Emergència (`Enviar ubicació a Equips d'Emergència`):** Enviament en 1 clic per WhatsApp, compartir natiu, porta-retalls i descàrrega **GPX 1.1** (OsmAnd / OruxMaps / Garmin), amb coordenades ETRS89 UTM 31T, ruta carretera Google Maps i topogràfic forestal ICGC Vissir.
 * **Radar Vectorial Offline millorat (`js/map/offline-radar.js`):** Retall `<clipPath>` net dins el marc, torres de referència del catàleg, anells de distància (2/5/10 km), cons d'error angular (`±σ`) i barra d'escala.
 * **Visor GIS i gestió de campanya:** Coordenades ETRS89 UTM 31T en directe sota el cursor al mapa, detecció automàtica del terme municipal del focus (`js/services/geocoder-service.js`) i filtre **Actius / Tots / Arxivats** a la columna d'incidents.
 
-## Millores v2.9.0 (Flux Ciutadà Guiat i Confirmació a Pantalla Completa)
+## Millores v2.9.1 (Flux Ciutadà Guiat i Confirmació a Pantalla Completa)
 * **Flux ciutadà pantalla per pantalla (`js/ui/citizen-view.js`):** 3 pantalles independents amb barra de progrés (*1. Ubicació GPS → 2. Direcció amb càmera o graus de brúixola física → 3. Revisió i enviament*), eliminant el control lliscant d'ordinador.
 * **Confirmació a pantalla completa (`js/ui/confirm-overlay.js`):** Pantalla institucional completa en enviar un avís (Ciutadà) o una visual (Vigilant / Agent) amb resum de dades enviades i opcions d'acció següent (*Enviar un altre avís* / *Trucar al 112*).
 
-## Millores v2.9.0 (Classificació de Visuals i Tancament Ciutadà)
+## Millores v2.9.1 (Classificació de Visuals i Tancament Ciutadà)
 * **Visuals associades classificades en 3 pestanyes (`js/ui/coord-view.js`):** Separació estricta en **Validades**, **Nous avisos** (pendents de validació) i **Descartades** (arxivades, restaurables en 1 clic), amb comptadors i selecció intel·ligent en canviar d'incident.
 * **Confirmació ciutadana amb opció «Tancar» (`js/ui/citizen-view.js`, `js/ui/confirm-overlay.js`):** Substitueix *Enviar un altre avís* per un tancament directe i net un cop enviat l'avís.
 
-## Millores v2.9.0 (Sala de Control Institucional — Edició DIBA)
+## Millores v2.9.1 (Sala de Control Institucional — Edició DIBA)
 * **Visor de Focus adaptat a Ordinador i Mòbil (`js/ui/focus-view.js`, `js/utils/qr-svg.js`):** A ordinador substitueix l'enllaç mòbil `geo:` per **Descarregar GPX** i un **Codi QR SVG 100% offline** escanejable amb el mòbil; al mòbil manté l'obertura directa a OsmAnd/OruxMaps.
 * **Entrada ràpida «+ Visual per Ràdio» (`js/ui/coord-modals.js`):** Permet a Coordinació introduir rumbs cantats per emissora (des de torre del catàleg, clic directe al mapa o coordenades UTM 31T) en menys de 5 segons.
 * **Capes WMS oficials i Mesurador Tàctic (`js/map/map-engine.js`):** Superposició de **Límits municipals i comarcals (ICGC WMS)**, **Cadastre (SEC WMS)**, visibilitat de torres i **Regle Tàctic de 2 clics** amb distància i rumb UTM directe/invers.
