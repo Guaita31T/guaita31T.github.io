@@ -1,10 +1,10 @@
 /**
- * @fileoverview Interfície ciutadana guiada pantalla per pantalla (Pas 1: Ubicació GPS,
- * Pas 2: Càmera HUD o graus de brúixola física, Pas 3: Confirmar i enviar) amb pantalla
- * completa de confirmació i accés prioritari al 112.
+ * @fileoverview Interfície ciutadana guiada pantalla per pantalla (Pas 1: Ubicació GPS amb
+ * confirmació ràpida, Pas 2: Càmera HUD o graus de brúixola física, Pas 3: Avís legal
+ * d'ús responsable i enviament) amb pantalla completa de confirmació i accés prioritari al 112.
  * @project Guaita31T
  * @module ui/citizen-view
- * @version 2.8.0
+ * @version 3.0.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -23,14 +23,19 @@ const LAST_SEND_KEY = 'guaita31t_citizen_last_send';
 
 const ICON_PHONE = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>`;
 const ICON_PIN = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>`;
+const ICON_CHECK = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`;
 const ICON_CAMERA = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>`;
 const ICON_SEND = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>`;
+
+let gpsAdvanceTimer = null;
 
 const cDraft = {
   step: 1, // 1: Ubicació, 2: Direcció/Graus, 3: Confirmar i enviar
   gpsReady: false,
+  gpsJustCaptured: false,
   bearingCaptured: false,
   bearingSource: 'camera', // 'camera' | 'compass'
+  legalConfirmed: false,
   lat: 41.395,
   lon: 1.945,
   utmX: 411800,
@@ -41,10 +46,20 @@ const cDraft = {
   notes: ''
 };
 
+function clearGpsAdvanceTimer() {
+  if (gpsAdvanceTimer) {
+    clearTimeout(gpsAdvanceTimer);
+    gpsAdvanceTimer = null;
+  }
+}
+
 function resetCitizenWizard() {
+  clearGpsAdvanceTimer();
   cDraft.step = 1;
+  cDraft.gpsJustCaptured = false;
   cDraft.bearingCaptured = false;
   cDraft.bearingSource = 'camera';
+  cDraft.legalConfirmed = false;
   cDraft.magDeg = null;
   cDraft.photoData = null;
   cDraft.notes = '';
@@ -91,17 +106,29 @@ export function renderCitizenView() {
           Necessitem la teva posició GPS per traçar la direcció cap a la columna de fum. L'enviament és anònim.
         </p>
 
-        <button id="c-btn-gps" type="button" class="btn btn-forest btn-xl">
-          ${ICON_PIN} ${cDraft.gpsReady ? 'Actualitzar ubicació GPS' : 'Activar ubicació GPS'}
-        </button>
+        ${
+          cDraft.gpsJustCaptured
+            ? `<div class="gps-ok-banner" role="status" aria-live="polite">
+                 <span class="gps-ok-icon">${ICON_CHECK}</span>
+                 <div>
+                   <strong>Ubicació obtinguda correctament</strong>
+                   <div>${formatUtm31T(cDraft.utmX, cDraft.utmY)} (precisió ±${cDraft.acc} m) · Passant al pas 2...</div>
+                 </div>
+               </div>`
+            : `<button id="c-btn-gps" type="button" class="btn btn-forest btn-xl">
+                 ${ICON_PIN} ${cDraft.gpsReady ? 'Actualitzar ubicació GPS' : 'Activar ubicació GPS'}
+               </button>`
+        }
 
         ${
-          cDraft.gpsReady
+          cDraft.gpsReady && !cDraft.gpsJustCaptured
             ? `<div class="citizen-status-line">
                  Ubicació fixada: <strong>${formatUtm31T(cDraft.utmX, cDraft.utmY)}</strong> (±${cDraft.acc} m)
                </div>
                <button id="c-step1-next" type="button" class="btn btn-primary btn-lg">Continuar al pas 2 →</button>`
-            : '<div class="citizen-status-line">Prem el botó superior i accepta el permís d’ubicació al mòbil.</div>'
+            : !cDraft.gpsJustCaptured
+              ? '<div class="citizen-status-line">Prem el botó superior i accepta el permís d’ubicació al mòbil.</div>'
+              : ''
         }
       </article>`;
   } else if (cDraft.step === 2) {
@@ -159,8 +186,18 @@ export function renderCitizenView() {
           <input id="c-notes" type="text" value="${cDraft.notes}" placeholder="Ex. fum gris darrere la carena" />
         </label>
 
-        <button id="c-btn-send" type="button" class="btn btn-forest btn-xl">
-          ${ICON_SEND} Enviar avís a Prevenció
+        <div class="citizen-legal-box" role="note">
+          <p class="citizen-legal-text">
+            <strong>Ús responsable:</strong> Aquest canal és exclusivament per a observacions reals de fum o foc. Enviar avisos falsos de manera intencionada que mobilitzin serveis d'emergència pot comportar responsabilitats penals (art. 561 del Codi Penal) i sancions administratives. Si informes d'una columna real de bona fe que finalment no suposa cap perill (com una crema autoritzada o vapor), no hi ha cap conseqüència legal.
+          </p>
+          <label class="citizen-legal-check">
+            <input id="c-legal-check" type="checkbox" ${cDraft.legalConfirmed ? 'checked' : ''} />
+            <span>Confirmo que es tracta d'una observació real de fum o foc.</span>
+          </label>
+        </div>
+
+        <button id="c-btn-send" type="button" class="btn btn-forest btn-xl" ${cDraft.legalConfirmed ? '' : 'disabled'}>
+          ${ICON_SEND} Enviar avís
         </button>
 
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
@@ -190,32 +227,44 @@ export function renderCitizenView() {
 
 function bindCitizenStepEvents() {
   if (cDraft.step === 1) {
-    document.getElementById('c-btn-gps').onclick = async () => {
-      const btn = document.getElementById('c-btn-gps');
-      if (btn) {
-        btn.disabled = true;
-        btn.textContent = 'Obtenint posició GPS...';
-      }
-      try {
-        const fix = await startGpsWatch();
-        cDraft.gpsReady = true;
-        cDraft.lat = fix.lat;
-        cDraft.lon = fix.lon;
-        cDraft.utmX = fix.utmX;
-        cDraft.utmY = fix.utmY;
-        cDraft.acc = fix.accuracyM;
-        cDraft.step = 2;
-        renderCitizenView();
-      } catch (err) {
-        if (btn) btn.disabled = false;
-        renderCitizenView();
-        showToast(err.message);
-      }
-    };
+    const gpsBtn = document.getElementById('c-btn-gps');
+    if (gpsBtn) {
+      gpsBtn.onclick = async () => {
+        clearGpsAdvanceTimer();
+        gpsBtn.disabled = true;
+        gpsBtn.textContent = 'Obtenint posició GPS...';
+        try {
+          const fix = await startGpsWatch();
+          cDraft.gpsReady = true;
+          cDraft.gpsJustCaptured = true;
+          cDraft.lat = fix.lat;
+          cDraft.lon = fix.lon;
+          cDraft.utmX = fix.utmX;
+          cDraft.utmY = fix.utmY;
+          cDraft.acc = fix.accuracyM;
+          renderCitizenView();
+
+          gpsAdvanceTimer = setTimeout(() => {
+            gpsAdvanceTimer = null;
+            if (cDraft.step === 1) {
+              cDraft.gpsJustCaptured = false;
+              cDraft.step = 2;
+              renderCitizenView();
+            }
+          }, 1150);
+        } catch (err) {
+          cDraft.gpsJustCaptured = false;
+          renderCitizenView();
+          showToast(err.message);
+        }
+      };
+    }
 
     const nextBtn = document.getElementById('c-step1-next');
     if (nextBtn) {
       nextBtn.onclick = () => {
+        clearGpsAdvanceTimer();
+        cDraft.gpsJustCaptured = false;
         cDraft.step = 2;
         renderCitizenView();
       };
@@ -259,23 +308,38 @@ function bindCitizenStepEvents() {
     };
 
     document.getElementById('c-step2-back').onclick = () => {
+      cDraft.gpsJustCaptured = false;
       cDraft.step = 1;
       renderCitizenView();
     };
     return;
   }
 
-  // Pas 3: Revisió i enviament
+  // Pas 3: Revisió, confirmació legal i enviament
   document.getElementById('c-notes').oninput = (e) => {
     cDraft.notes = e.target.value;
   };
+
+  const sendBtn = document.getElementById('c-btn-send');
+  const legalChk = document.getElementById('c-legal-check');
+  if (legalChk) {
+    legalChk.onchange = (e) => {
+      cDraft.legalConfirmed = e.target.checked;
+      if (sendBtn) sendBtn.disabled = !cDraft.legalConfirmed;
+    };
+  }
 
   document.getElementById('c-step3-back').onclick = () => {
     cDraft.step = 2;
     renderCitizenView();
   };
 
-  document.getElementById('c-btn-send').onclick = async () => {
+  sendBtn.onclick = async () => {
+    if (!cDraft.legalConfirmed) {
+      showToast("Marca la casella d'observació real abans d'enviar l'avís.");
+      return;
+    }
+
     const last = Number(localStorage.getItem(LAST_SEND_KEY) || 0);
     const remaining = Math.ceil((RATE_LIMIT_MS - (Date.now() - last)) / 1000);
     if (remaining > 0) {
@@ -283,11 +347,8 @@ function bindCitizenStepEvents() {
       return;
     }
 
-    const btn = document.getElementById('c-btn-send');
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = 'Enviant avís...';
-    }
+    sendBtn.disabled = true;
+    sendBtn.textContent = 'Enviant avís...';
 
     const utm = latLonToUtm31T(cDraft.lat, cDraft.lon);
     const { gridDeg, convergenceDeg } = magneticToGridAzimuth(
@@ -351,7 +412,7 @@ function bindCitizenStepEvents() {
         }
       });
     } catch (err) {
-      if (btn) btn.disabled = false;
+      sendBtn.disabled = false;
       renderCitizenView();
       showToast(err.message || "Error en enviar l'avís ciutadà.");
     }

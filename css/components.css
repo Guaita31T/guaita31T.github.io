@@ -911,3 +911,58 @@ input, select, textarea {
   color: var(--text);
   line-height: 1.4;
 }
+
+/* Confirmació ràpida GPS i avís legal ciutadà v3.0.1 */
+.gps-ok-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--forest-green-soft);
+  border: 1.5px solid var(--forest-green);
+  color: var(--forest-green);
+  font-size: 0.86rem;
+  line-height: 1.35;
+}
+.gps-ok-icon {
+  flex-shrink: 0;
+  display: inline-flex;
+}
+
+.citizen-legal-box {
+  background: var(--amber-soft);
+  border: 1px solid var(--amber);
+  border-radius: 10px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.citizen-legal-text {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--text);
+  line-height: 1.42;
+}
+.citizen-legal-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+}
+.citizen-legal-check input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  flex-shrink: 0;
+  accent-color: var(--forest-green);
+}
+.btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  filter: none;
+}

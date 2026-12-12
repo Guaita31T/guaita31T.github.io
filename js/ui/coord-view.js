@@ -5,7 +5,7 @@
  * safata intel·ligent, suggeriment de torres per ràdio, KML/GeoJSON i auditoria forense.
  * @project Guaita31T
  * @module ui/coord-view
- * @version 2.9.0
+ * @version 3.0.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -628,14 +628,21 @@ function renderDetailPanel(inc, sightings) {
   let muniInfo = tri.converged ? getCachedMunicipality(inc.calc_utm_x, inc.calc_utm_y) : null;
 
   const alertsHtml = [
-    tri.isPreliminary
-      ? `<div class="banner-alert banner-prelim">TRIANGULACIÓ PRELIMINAR (NO CONFIRMADA): calculada només amb avisos ciutadans. En entrar una visual professional o validar-les, passarà a Oficial.</div>`
+    tri.converged && tri.isPreliminary
+      ? `<div class="banner-alert banner-prelim">TRIANGULACIÓ PRELIMINAR (NO CONFIRMADA): inclou avisos ciutadans pendents de validació. En validar-les o rebre una segona visual professional, passarà a Oficial.</div>`
       : '',
     inc.gdop_warning
       ? `<div class="banner-alert banner-gdop">GEOMETRIA DESFAVORABLE (GDOP): angle de tall ${inc.max_cut_angle_deg.toFixed(1)}° (&lt; 15°). Demana una visual creuada.</div>`
       : '',
     tri.mode === 'official_divergent'
-      ? `<div class="banner-alert banner-gdop">VISUALS DIVERGENTS: els raigs no es creuen davant dels observadors.</div>`
+      ? `<div class="banner-alert banner-gdop">VISUALS DIVERGENTS O PARAL·LELES: els raigs no es creuen davant dels observadors.</div>`
+      : '',
+    tri.mode === 'preliminary_divergent'
+      ? `<div class="banner-alert banner-gdop">${
+          tri.reason === 'too_far'
+            ? 'INTERSECCIÓ MASSA LLUNYANA (> 45 km): els rumbs ciutadans es creuen massa lluny. Verifica els graus o espera una visual de torre.'
+            : 'AVISOS DIVERGENTS O PARAL·LELS: les visuals ciutadanes no es creuen davant dels observadors (revisa els rumbs o si les posicions són massa properes).'
+        }</div>`
       : ''
   ].join('');
 
@@ -708,7 +715,7 @@ function renderDetailPanel(inc, sightings) {
     <div class="card">
       <div class="card-title">
         <span>${inc.code}</span>
-        <span class="pill ${tri.isPreliminary ? 'pill-warn' : 'pill-official'}">${tri.isPreliminary ? 'Preliminar' : 'Oficial'}</span>
+        <span class="pill ${tri.converged ? (tri.isPreliminary ? 'pill-warn' : 'pill-official') : 'pill-danger'}">${tri.converged ? (tri.isPreliminary ? 'Preliminar' : 'Oficial') : 'Pendent'}</span>
       </div>
       <div style="font-weight:800;margin-bottom:8px;">${inc.title}</div>
 

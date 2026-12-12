@@ -392,6 +392,7 @@ export function resolveIncidentTriangulation(sightings = []) {
     (s) => s.observer_role === 'citizen' && s.validation_status === 'pendent'
   );
 
+  // 1. Triangulació OFICIAL: estrictament amb visuals validades (>= 2), mai contaminada per avisos pendents
   if (officialPool.length >= 2) {
     const sol = triangulatePoolWithOutliers(officialPool);
     if (!sol || !sol.converged || sol.anyBehind) {
@@ -401,12 +402,46 @@ export function resolveIncidentTriangulation(sightings = []) {
         converged: false,
         officialCount: officialPool.length,
         pendingCitizenCount: pendingCitizenPool.length,
-        reason: sol?.anyBehind ? 'divergent' : 'parallel'
+        reason: sol?.anyBehind ? 'divergent' : 'parallel',
+        outlierIds: [],
+        residuals: {}
       };
     }
     return {
       mode: 'official',
       isPreliminary: false,
+      officialCount: officialPool.length,
+      pendingCitizenCount: pendingCitizenPool.length,
+      ...sol
+    };
+  }
+
+  // 2. Triangulació PRELIMINAR (NO CONFIRMADA):
+  //    Activa quan hi ha >= 2 avisos ciutadans pendents, o bé 1 visual validada + >= 1 avís ciutadà pendent.
+  const preliminaryPool = [...officialPool, ...pendingCitizenPool];
+  if (preliminaryPool.length >= 2) {
+    const sol = triangulatePoolWithOutliers(preliminaryPool);
+    if (!sol || !sol.converged || sol.anyBehind || sol.maxDistM > 45000) {
+      const reason = !sol || !sol.converged
+        ? 'parallel'
+        : sol.anyBehind
+          ? 'divergent'
+          : 'too_far';
+      return {
+        mode: 'preliminary_divergent',
+        isPreliminary: true,
+        converged: false,
+        officialCount: officialPool.length,
+        pendingCitizenCount: pendingCitizenPool.length,
+        reason,
+        outlierIds: [],
+        residuals: {}
+      };
+    }
+
+    return {
+      mode: 'preliminary',
+      isPreliminary: true,
       officialCount: officialPool.length,
       pendingCitizenCount: pendingCitizenPool.length,
       ...sol
@@ -423,26 +458,6 @@ export function resolveIncidentTriangulation(sightings = []) {
       outlierIds: [],
       residuals: {}
     };
-  }
-
-  if (pendingCitizenPool.length >= 2) {
-    const sol = triangulatePoolWithOutliers(pendingCitizenPool);
-    const isCoherent =
-      sol &&
-      sol.converged &&
-      !sol.anyBehind &&
-      sol.maxDistM <= 35000 &&
-      sol.uncertaintyRadiusM <= 6000;
-
-    if (isCoherent) {
-      return {
-        mode: 'preliminary',
-        isPreliminary: true,
-        officialCount: 0,
-        pendingCitizenCount: pendingCitizenPool.length,
-        ...sol
-      };
-    }
   }
 
   return {
