@@ -1,16 +1,16 @@
 /**
- * @fileoverview Capa de persistència IndexedDB per a mode 100% offline: cua de sincronització,
- * emmagatzematge d'incidents, visuals, registre d'auditoria local i configuració d'usuari.
+ * @fileoverview Capa de persistència IndexedDB v3 per a mode 100% offline: cua de sincronització,
+ * emmagatzematge d'incidents, visuals, torres dinàmiques, perfils, auditoria local i preferències.
  * @project Guaita31T
  * @module services/storage-offline
- * @version 2.5.0
+ * @version 2.9.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
 const DB_NAME = 'guaita31t_db';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 let dbPromise = null;
 
@@ -25,6 +25,12 @@ function openDb() {
       }
       if (!db.objectStoreNames.contains('sightings')) {
         db.createObjectStore('sightings', { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains('towers')) {
+        db.createObjectStore('towers', { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains('profiles')) {
+        db.createObjectStore('profiles', { keyPath: 'id' });
       }
       if (!db.objectStoreNames.contains('outbox')) {
         db.createObjectStore('outbox', { keyPath: 'id' });
@@ -70,6 +76,21 @@ export const offlineStorage = {
   async getAllSightings() {
     return runTx('sightings', 'readonly', (s) => s.getAll());
   },
+  async saveTower(tower) {
+    return runTx('towers', 'readwrite', (s) => s.put(tower));
+  },
+  async deleteTower(id) {
+    return runTx('towers', 'readwrite', (s) => s.delete(id));
+  },
+  async getAllTowers() {
+    return runTx('towers', 'readonly', (s) => s.getAll());
+  },
+  async saveProfile(profile) {
+    return runTx('profiles', 'readwrite', (s) => s.put(profile));
+  },
+  async getAllProfiles() {
+    return runTx('profiles', 'readonly', (s) => s.getAll());
+  },
   async saveAuditEntry(entry) {
     return runTx('audit_log', 'readwrite', (s) => s.put(entry));
   },
@@ -98,7 +119,7 @@ export const offlineStorage = {
   async clearOperationalData() {
     const db = await openDb();
     await Promise.all(
-      ['incidents', 'sightings', 'outbox', 'audit_log'].map(
+      ['incidents', 'sightings', 'profiles', 'outbox', 'audit_log'].map(
         (name) =>
           new Promise((res, rej) => {
             const tx = db.transaction(name, 'readwrite');

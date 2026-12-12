@@ -1,6 +1,6 @@
 -- =============================================================================
 -- Guaita31T — Esquema PostgreSQL / PostGIS, Seguretat RLS, Auditoria i Realtime
--- @version 2.0.0
+-- @version 2.9.0
 -- @author Lluís Calsina Pipó - Guaita31T
 -- @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
 -- @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS public.fixed_points (
   utm_x DOUBLE PRECISION NOT NULL,
   utm_y DOUBLE PRECISION NOT NULL,
   elevation_m INTEGER NOT NULL,
+  is_active BOOLEAN NOT NULL DEFAULT true,
   geom_31t GEOMETRY(Point, 25831) GENERATED ALWAYS AS (
     ST_SetSRID(ST_MakePoint(utm_x, utm_y), 25831)
   ) STORED,
@@ -353,6 +354,7 @@ CREATE POLICY "photos_read_staff"
 -- 11. PUBLICACIÓ SUPABASE REALTIME
 ALTER PUBLICATION supabase_realtime ADD TABLE public.incidents;
 ALTER PUBLICATION supabase_realtime ADD TABLE public.sightings;
+ALTER PUBLICATION supabase_realtime ADD TABLE public.fixed_points;
 
 -- 12. CÀRREGA INICIAL DE LES 8 TORRES REALS DE LA PROVÍNCIA DE BARCELONA (ETRS89 UTM 31T)
 INSERT INTO public.fixed_points (code, name, sector_id, sector_name, comarca, lat, lon, utm_x, utm_y, elevation_m)

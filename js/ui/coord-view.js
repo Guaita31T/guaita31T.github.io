@@ -5,7 +5,7 @@
  * safata intel·ligent, suggeriment de torres per ràdio, KML/GeoJSON i auditoria forense.
  * @project Guaita31T
  * @module ui/coord-view
- * @version 2.8.3
+ * @version 2.9.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -17,6 +17,7 @@ import {
   getFilteredIncidents,
   getIncidentSightings,
   getUnassignedSightings,
+  getActiveTowers,
   notifyState
 } from '../core/state.js';
 import {
@@ -32,11 +33,19 @@ import {
   formatValidationStatus,
   formatSmokeCantSummary
 } from '../core/labels.js';
-import { SECTORS_CATALOG, TOWERS_CATALOG, getAllComarques } from '../data/towers-catalog.js';
+import { SECTORS_CATALOG, getAllComarques } from '../data/towers-catalog.js';
 import { syncService } from '../services/sync-service.js';
 import { authService } from '../services/auth-service.js';
 import { getCachedMunicipality, resolveMunicipality } from '../services/geocoder-service.js';
 import { openAuthModal } from './auth-modal.js';
+import {
+  openRadioSightingModal,
+  openMergeIncidentModal,
+  openTowersManagerModal,
+  openStatsModal,
+  openStaffManagerModal
+} from './coord-modals.js';
+import { openQrModal } from '../utils/qr-svg.js';
 import { loadDibaDemoScenarios, injectLiveProfessionalConfirmation } from '../services/simulator.js';
 import {
   buildEmergencyDispatchMessage,
@@ -86,6 +95,8 @@ function formatAuditEntry(entry) {
     if (d.incident_from !== d.incident_to) parts.push(d.incident_to ? 'agrupada a incident' : 'desassignada');
     if (d.force_include) parts.push('inclusió forçada');
     summary = `Visual moderada${d.callsign ? ` (${d.callsign})` : ''}: ${parts.join(', ') || 'actualitzada'}`;
+  } else if (entry.action === 'INCIDENT_MERGED') {
+    summary = `Fusió d'incident duplicat (${d.source_code || ''}, ${d.moved_sightings ?? 0} visuals traslladades)`;
   } else if (entry.action === 'SIGHTING_RECEIVED') {
     summary = `Visual rebuda (${d.callsign || 'Unitat'} · ${d.azimuth_grid_deg ?? '—'}°)`;
   }
@@ -138,6 +149,7 @@ function openEmergencyDispatchModal(inc, sightings, municipalityInfo) {
         ${canWebShare ? '<button id="dispatch-share" type="button" class="btn btn-primary">Compartir (Apps)</button>' : ''}
         <button id="dispatch-copy" type="button" class="btn btn-secondary">Copiar missatge</button>
         <button id="dispatch-gpx" type="button" class="btn btn-amber">Descarregar GPX (OsmAnd)</button>
+        <button id="dispatch-qr" type="button" class="btn btn-secondary">Codi QR (Mòbil)</button>
       </div>
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:10px;">
@@ -176,6 +188,14 @@ function openEmergencyDispatchModal(inc, sightings, municipalityInfo) {
     exportIncidentGpx(inc, sightings, municipalityInfo);
     showToast(`Fitxer ${inc.code}.gpx descarregat (OsmAnd / Garmin).`);
   };
+
+  document.getElementById('dispatch-qr').onclick = () => {
+    openQrModal({
+      url: links.icgcFocusMap,
+      title: `Codi QR · ${inc.code}`,
+      subtitle: `ETRS89 ${formatUtm31T(inc.calc_utm_x, inc.calc_utm_y)}${municipalityInfo?.municipality ? ` · ${municipalityInfo.municipality}` : ''}`
+    });
+  };
 }
 
 function buildShell(container) {
@@ -183,6 +203,15 @@ function buildShell(container) {
   container.innerHTML = `
     <div class="coord-grid">
       <aside class="coord-sidebar">
+        <div class="card sala-tools-card">
+          <div class="sala-tools-grid">
+            <button id="btn-tool-radio" type="button" class="btn btn-primary btn-sm" title="Registrar un rumb cantat per emissora">+ Visual Ràdio</button>
+            <button id="btn-tool-towers" type="button" class="btn btn-secondary btn-sm" title="Gestionar catàleg de torres i punts de guaita">Torres</button>
+            <button id="btn-tool-stats" type="button" class="btn btn-secondary btn-sm" title="KPIs i estadístiques de campanya">Estadístiques</button>
+            <button id="btn-tool-staff" type="button" class="btn btn-secondary btn-sm" title="Gestionar usuaris i sectors sense SQL">Personal</button>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-title">
             <span>Incidents</span>
@@ -235,8 +264,14 @@ function buildShell(container) {
           <button class="btn btn-secondary btn-sm" data-layer="icgc_topo">ICGC Topo</button>
           <button class="btn btn-secondary btn-sm" data-layer="icgc_orto">ICGC Orto</button>
           <button class="btn btn-secondary btn-sm" data-layer="osm">OSM</button>
+          <label class="overlay-chip" title="Límits municipals i comarcals oficials ICGC"><input type="checkbox" data-overlay="icgc_limits" /> Límits ICGC</label>
+          <label class="overlay-chip" title="Parcel·lari del Cadastre"><input type="checkbox" data-overlay="catastro" /> Cadastre</label>
+          <label class="overlay-chip" title="Mostrar punts fixos al mapa"><input type="checkbox" data-overlay="towers" checked /> Torres</label>
+          <button id="btn-toggle-measure" type="button" class="btn btn-secondary btn-sm" title="Mesurar distància i rumb UTM entre 2 punts">Regle Tàctic</button>
           <button id="btn-toggle-radar" class="btn btn-amber btn-sm">Radar Offline SVG</button>
         </div>
+        <div id="map-pick-hud" class="map-float-hud hidden"></div>
+        <div id="map-measure-hud" class="map-float-hud hidden"></div>
         <div id="map-canvas"></div>
         <div id="map-cursor-utm" class="map-cursor-utm" aria-live="off">ETRS89 31T — Mou el cursor sobre el mapa</div>
         <div id="offline-radar-canvas" class="hidden"></div>
@@ -326,6 +361,47 @@ Quedaran arxivades per auditoria i desapareixeran d'aquesta llista.`
     const inc = state.incidents.find((i) => i.id === state.selectedIncidentId);
     const sights = inc ? getIncidentSightings(inc.id) : [];
     mapEngine.setRadarMode(!mapEngine.radarMode, inc, sights);
+  };
+
+  document.getElementById('btn-tool-radio').onclick = () => openRadioSightingModal(state.selectedIncidentId);
+  document.getElementById('btn-tool-towers').onclick = () => openTowersManagerModal();
+  document.getElementById('btn-tool-stats').onclick = () => openStatsModal(state.activeSectorFilter);
+  document.getElementById('btn-tool-staff').onclick = () => openStaffManagerModal();
+
+  container.querySelectorAll('[data-overlay]').forEach((chk) => {
+    chk.onchange = () => mapEngine.toggleOverlay(chk.dataset.overlay, chk.checked);
+  });
+
+  const btnMeasure = document.getElementById('btn-toggle-measure');
+  const measureHud = document.getElementById('map-measure-hud');
+  btnMeasure.onclick = () => {
+    const active = mapEngine.toggleMeasureMode((info) => {
+      if (!info.active) {
+        measureHud.classList.add('hidden');
+        btnMeasure.classList.remove('btn-primary');
+        btnMeasure.classList.add('btn-secondary');
+        return;
+      }
+      measureHud.classList.remove('hidden');
+      if (info.step === 0) {
+        measureHud.innerHTML = `<span><strong>Regle Tàctic:</strong> Fes clic al punt d'origen (A) sobre el mapa.</span><button id="m-stop" type="button" class="btn btn-secondary btn-sm">Tancar</button>`;
+      } else if (info.step === 1) {
+        measureHud.innerHTML = `<span><strong>Punt A fixat</strong> (${formatUtm31T(info.pointA.utmX, info.pointA.utmY)}). Fes clic al punt destí (B).</span><button id="m-stop" type="button" class="btn btn-secondary btn-sm">Tancar</button>`;
+      } else {
+        measureHud.innerHTML = `
+          <span><strong>${info.distLabel}</strong> · Rumb A→B: <strong>${info.bearingAB.toFixed(1)}° UTM</strong> (invers ${info.bearingBA.toFixed(1)}°)</span>
+          <div style="display:flex;gap:4px;">
+            <button id="m-clear" type="button" class="btn btn-secondary btn-sm">Nova mida</button>
+            <button id="m-stop" type="button" class="btn btn-secondary btn-sm">Tancar</button>
+          </div>`;
+        const cBtn = document.getElementById('m-clear');
+        if (cBtn) cBtn.onclick = () => mapEngine.clearMeasurement();
+      }
+      const sBtn = document.getElementById('m-stop');
+      if (sBtn) sBtn.onclick = () => mapEngine.stopMeasureMode();
+    });
+    btnMeasure.classList.toggle('btn-primary', active);
+    btnMeasure.classList.toggle('btn-secondary', !active);
   };
 
   mapEngine.init('map-canvas', 'offline-radar-canvas', 'map-cursor-utm');
@@ -523,6 +599,7 @@ export function renderCoordView() {
   const sightings = selected ? getIncidentSightings(selected.id) : [];
   const shouldFit = selected && selected.id !== lastRenderedIncidentId;
   lastRenderedIncidentId = selected?.id || null;
+  mapEngine.renderTowers();
   mapEngine.renderIncident(selected, sightings, shouldFit);
 
   renderDetailPanel(selected, sightings);
@@ -547,7 +624,7 @@ function renderDetailPanel(inc, sightings) {
     municipality: (typeof municipalityInfo !== 'undefined' ? municipalityInfo?.municipality : getCachedMunicipality(inc.calc_utm_x, inc.calc_utm_y)?.municipality) || '',
     isPreliminary: Boolean(inc.triangulation?.isPreliminary)
   });
-  const radioSuggest = suggestConfirmationTowers(inc, TOWERS_CATALOG, sightings, 2);
+  const radioSuggest = suggestConfirmationTowers(inc, getActiveTowers(), sightings, 2);
   let muniInfo = tri.converged ? getCachedMunicipality(inc.calc_utm_x, inc.calc_utm_y) : null;
 
   const alertsHtml = [
@@ -681,7 +758,10 @@ function renderDetailPanel(inc, sightings) {
         <button id="exp-csv" class="btn btn-secondary btn-sm">CSV</button>
         <button id="exp-json" class="btn btn-secondary btn-sm">JSON</button>
         <button id="exp-print" class="btn btn-secondary btn-sm">Informe</button>
-        <button id="btn-delete-inc" class="btn btn-danger-outline btn-sm" style="margin-left:auto;">Eliminar incident</button>
+        <div style="display:flex;gap:6px;margin-left:auto;">
+          ${state.incidents.length >= 2 ? '<button id="btn-merge-inc" class="btn btn-secondary btn-sm" title="Fusionar aquest incident duplicat dins un altre">Fusionar</button>' : ''}
+          <button id="btn-delete-inc" class="btn btn-danger-outline btn-sm">Eliminar incident</button>
+        </div>
       </div>
     </div>
 
@@ -700,7 +780,10 @@ function renderDetailPanel(inc, sightings) {
     <div class="card">
       <div class="card-title">
         <span>Visuals associades (${sightings.length})</span>
-        ${pendingSightings.length > 0 ? `<span class="pill pill-warn">${pendingSightings.length} nous</span>` : ''}
+        <div style="display:flex;align-items:center;gap:5px;">
+          ${pendingSightings.length > 0 ? `<span class="pill pill-warn">${pendingSightings.length} nous</span>` : ''}
+          <button id="btn-inc-add-radio" type="button" class="btn btn-secondary btn-sm" title="Afegir visual cantada per emissora a aquest incident">+ Ràdio</button>
+        </div>
       </div>
       <div class="sighting-tabs" role="tablist" aria-label="Classificació de visuals associades">
         <button type="button" class="sighting-tab ${activeTab === 'validada' ? 'active' : ''}" data-sight-tab="validada">
@@ -768,6 +851,12 @@ function renderDetailPanel(inc, sightings) {
   document.getElementById('exp-csv').onclick = () => exportIncidentCsv(inc, sightings);
   document.getElementById('exp-json').onclick = () => exportIncidentJson(inc, sightings);
   document.getElementById('exp-print').onclick = () => openPrintableReport(inc, sightings, muniInfo);
+
+  const mergeBtn = document.getElementById('btn-merge-inc');
+  if (mergeBtn) mergeBtn.onclick = () => openMergeIncidentModal(inc);
+
+  const incRadioBtn = document.getElementById('btn-inc-add-radio');
+  if (incRadioBtn) incRadioBtn.onclick = () => openRadioSightingModal(inc.id);
 
   const delBtn = document.getElementById('btn-delete-inc');
   if (delBtn) {

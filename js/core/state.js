@@ -1,15 +1,16 @@
 /**
- * @fileoverview Store reactiu pub/sub per a incidents, visuals, filtres territorials,
- * alertes acústiques i càlcul determinista de triangulacions.
+ * @fileoverview Store reactiu pub/sub per a incidents, visuals, torres dinàmiques,
+ * perfils de personal, filtres territorials, alertes acústiques i càlcul determinista.
  * @project Guaita31T
  * @module core/state
- * @version 2.8.0
+ * @version 2.9.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
 import { DEFAULT_DECLINATION_DEG, resolveIncidentTriangulation } from './geo-math.js';
+import { TOWERS_CATALOG } from '../data/towers-catalog.js';
 
 const listeners = new Set();
 
@@ -27,6 +28,8 @@ export const state = {
   selectedIncidentId: null,
   incidents: [],
   sightings: [],
+  towers: TOWERS_CATALOG.map((t) => ({ ...t })),
+  profiles: [],
   offlineQueueCount: 0,
   fieldProfile: {
     callsign: 'AG-MN-01',
@@ -49,6 +52,18 @@ export function notifyState(reason = 'update') {
       console.error('[state] Error en subscriptor:', err);
     }
   }
+}
+
+export function getAllTowers() {
+  return state.towers && state.towers.length > 0 ? state.towers : TOWERS_CATALOG;
+}
+
+export function getActiveTowers() {
+  return getAllTowers().filter((t) => t.is_active !== false);
+}
+
+export function getTowerByIdFromState(id) {
+  return getAllTowers().find((t) => t.id === id) || null;
 }
 
 export function getIncidentSightings(incidentId) {

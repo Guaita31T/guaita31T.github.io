@@ -1,15 +1,15 @@
 /**
- * @fileoverview Catàleg oficial de sectors, comarques, 8 punts de guaita reals de la
- * província de Barcelona (ETRS89 UTM 31T) i estructura del "Cant de columna" PVI.
+ * @fileoverview Catàleg base de sectors, comarques, 8 punts de guaita reals de la
+ * província de Barcelona (ETRS89 UTM 31T), normalitzador dinàmic i estructura "Cant de columna" PVI.
  * @project Guaita31T
  * @module data/towers-catalog
- * @version 2.0.0
+ * @version 2.9.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
-import { latLonToUtm31T } from '../core/geo-math.js';
+import { latLonToUtm31T, utm31TToLatLon } from '../core/geo-math.js';
 
 export const SECTORS_CATALOG = [
   {
@@ -29,6 +29,47 @@ export const SECTORS_CATALOG = [
   }
 ];
 
+export function getSectorNameById(sectorId) {
+  return SECTORS_CATALOG.find((s) => s.id === sectorId)?.name || sectorId || 'Metropolità Nord';
+}
+
+export function normalizeTowerRecord(raw) {
+  const sectorId = raw.sector_id || raw.sectorId || 'METRO_NORD';
+  const sectorName = raw.sector_name || raw.sectorName || getSectorNameById(sectorId);
+
+  let lat = raw.lat != null ? Number(raw.lat) : null;
+  let lon = raw.lon != null ? Number(raw.lon) : null;
+  let utmX = raw.utm_x != null ? Number(raw.utm_x) : null;
+  let utmY = raw.utm_y != null ? Number(raw.utm_y) : null;
+
+  if ((utmX == null || utmY == null || Number.isNaN(utmX) || Number.isNaN(utmY)) && lat != null && lon != null) {
+    const conv = latLonToUtm31T(lat, lon);
+    utmX = Number(conv.utmX.toFixed(1));
+    utmY = Number(conv.utmY.toFixed(1));
+  } else if ((lat == null || lon == null || Number.isNaN(lat) || Number.isNaN(lon)) && utmX != null && utmY != null) {
+    const conv = utm31TToLatLon(utmX, utmY);
+    lat = Number(conv.lat.toFixed(6));
+    lon = Number(conv.lon.toFixed(6));
+  }
+
+  return {
+    id: raw.id,
+    code: String(raw.code || '').trim().toUpperCase(),
+    name: String(raw.name || '').trim(),
+    sectorId,
+    sector_id: sectorId,
+    sectorName,
+    sector_name: sectorName,
+    comarca: String(raw.comarca || 'Vallès Occidental').trim(),
+    lat: Number(lat),
+    lon: Number(lon),
+    utm_x: Number(Number(utmX).toFixed(1)),
+    utm_y: Number(Number(utmY).toFixed(1)),
+    elevation_m: Number(raw.elevation_m ?? 0) || 0,
+    is_active: raw.is_active !== false
+  };
+}
+
 const RAW_TOWERS = [
   {
     id: 't-collserola',
@@ -37,7 +78,6 @@ const RAW_TOWERS = [
     sectorId: 'METRO_NORD',
     sectorName: 'Metropolità Nord',
     comarca: 'Barcelonès',
-    comarques: ['Barcelonès'],
     lat: 41.417222,
     lon: 2.114167,
     elevation_m: 445
@@ -49,7 +89,6 @@ const RAW_TOWERS = [
     sectorId: 'METRO_NORD',
     sectorName: 'Metropolità Nord',
     comarca: 'Vallès Oriental / Maresme',
-    comarques: ['Vallès Oriental', 'Maresme'],
     lat: 41.556944,
     lon: 2.338333,
     elevation_m: 536
@@ -61,7 +100,6 @@ const RAW_TOWERS = [
     sectorId: 'METRO_NORD',
     sectorName: 'Metropolità Nord',
     comarca: 'Vallès Occidental',
-    comarques: ['Vallès Occidental'],
     lat: 41.629167,
     lon: 2.101111,
     elevation_m: 668
@@ -73,7 +111,6 @@ const RAW_TOWERS = [
     sectorId: 'METRO_NORD',
     sectorName: 'Metropolità Nord',
     comarca: 'Vallès Oriental / Maresme',
-    comarques: ['Vallès Oriental', 'Maresme'],
     lat: 41.660556,
     lon: 2.577222,
     elevation_m: 766
@@ -85,7 +122,6 @@ const RAW_TOWERS = [
     sectorId: 'METRO_SUD',
     sectorName: 'Metropolità Sud',
     comarca: 'Baix Llobregat / Alt Penedès',
-    comarques: ['Baix Llobregat', 'Alt Penedès'],
     lat: 41.408056,
     lon: 1.885000,
     elevation_m: 653
@@ -97,7 +133,6 @@ const RAW_TOWERS = [
     sectorId: 'METRO_SUD',
     sectorName: 'Metropolità Sud',
     comarca: 'Baix Llobregat / Garraf',
-    comarques: ['Baix Llobregat', 'Garraf'],
     lat: 41.402432,
     lon: 1.946667,
     elevation_m: 468
@@ -109,7 +144,6 @@ const RAW_TOWERS = [
     sectorId: 'CAT_CENTRAL',
     sectorName: 'Catalunya Central',
     comarca: 'Bages',
-    comarques: ['Bages'],
     lat: 41.793889,
     lon: 1.632500,
     elevation_m: 889
@@ -121,21 +155,13 @@ const RAW_TOWERS = [
     sectorId: 'CAT_CENTRAL',
     sectorName: 'Catalunya Central',
     comarca: 'Bages / Anoia',
-    comarques: ['Bages', 'Anoia'],
     lat: 41.605278,
     lon: 1.811389,
     elevation_m: 1236
   }
 ];
 
-export const TOWERS_CATALOG = RAW_TOWERS.map((tower) => {
-  const { utmX, utmY } = latLonToUtm31T(tower.lat, tower.lon);
-  return {
-    ...tower,
-    utm_x: Number(utmX.toFixed(1)),
-    utm_y: Number(utmY.toFixed(1))
-  };
-});
+export const TOWERS_CATALOG = RAW_TOWERS.map(normalizeTowerRecord);
 
 export function getTowerById(id) {
   return TOWERS_CATALOG.find((t) => t.id === id) || null;

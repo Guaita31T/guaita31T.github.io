@@ -4,7 +4,7 @@
  * GPX 1.1 (OsmAnd/Garmin), KML (Google Earth/QGIS), GeoJSON, JSON, CSV i informe imprimible.
  * @project Guaita31T
  * @module services/export-service
- * @version 2.8.3
+ * @version 2.9.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -182,7 +182,7 @@ export function exportIncidentGpx(incident, sightings, municipalityInfo = null) 
   }
 
   const gpx = `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Guaita31T v2.8.3" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="Guaita31T v2.9.0" xmlns="http://www.topografix.com/GPX/1/1">
   <metadata>
     <name>${escapeXml(`Guaita31T · ${incident.code}`)}</name>
     <time>${new Date().toISOString()}</time>
@@ -196,7 +196,7 @@ ${waypoints.join('\n')}
 export function exportIncidentJson(incident, sightings) {
   const payload = {
     exported_at: new Date().toISOString(),
-    system: 'Guaita31T v2.8.3',
+    system: 'Guaita31T v2.9.0',
     crs: 'ETRS89 / UTM zone 31N (EPSG:25831)',
     incident,
     sightings
@@ -382,7 +382,7 @@ export function exportIncidentKml(incident, sightings, municipalityInfo = null) 
 <kml xmlns="http://www.opengis.net/kml/2.2">
   <Document>
     <name>${escapeXml(`Guaita31T · ${incident.code} · ${incident.title}`)}</name>
-    <description>${escapeXml('Exportació cartogràfica generada per Guaita31T v2.8.3 (ETRS89 UTM 31T)')}</description>
+    <description>${escapeXml('Exportació cartogràfica generada per Guaita31T v2.9.0 (ETRS89 UTM 31T)')}</description>
     <Style id="style-official">
       <LineStyle><color>ff2e10c8</color><width>3</width></LineStyle>
       <PolyStyle><color>442e10c8</color></PolyStyle>
@@ -460,7 +460,7 @@ export function openPrintableReport(incident, sightings, municipalityInfo = null
       <thead><tr><th>Indicatiu</th><th>Rol</th><th>Estat</th><th>Origen UTM 31T</th><th>Rumb UTM</th><th>Residu</th><th>Hora</th></tr></thead>
       <tbody>${rowsHtml}</tbody>
     </table>
-    <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v2.8.3 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
+    <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v2.9.0 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
     <script>window.print();</script>
   </body></html>`);
   win.document.close();

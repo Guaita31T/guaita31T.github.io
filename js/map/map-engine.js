@@ -1,10 +1,10 @@
 /**
- * @fileoverview Motor cartogràfic Leaflet amb capes oficials ICGC (Topogràfic i Ortofoto),
- * OpenStreetMap, catàleg de torres, lectura UTM 31T sota el cursor, raigs amb con d'error
- * angular i el·lipse d'incertesa 95%.
+ * @fileoverview Motor cartogràfic Leaflet v2.9.0 amb capes oficials ICGC (Topogràfic, Ortofoto
+ * i Divisions Administratives WMS), Cadastre WMS, catàleg dinàmic de torres, mesurador tàctic
+ * de distància i rumb UTM, selector de punt al mapa, raigs i el·lipse d'incertesa al 95%.
  * @project Guaita31T
  * @module map/map-engine
- * @version 2.6.0
+ * @version 2.9.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -12,6 +12,7 @@
 
 import {
   latLonToUtm31T,
+  utmDistanceAndBearing,
   projectUtmPoint,
   utm31TToLatLon,
   buildErrorEllipsePolygon,
@@ -19,19 +20,47 @@ import {
   ROLE_PROFILE
 } from '../core/geo-math.js';
 import { formatValidationStatus } from '../core/labels.js';
-import { TOWERS_CATALOG } from '../data/towers-catalog.js';
+import { getActiveTowers } from '../core/state.js';
 import { renderOfflineRadar } from './offline-radar.js';
 
 const RAY_LENGTH_M = 28000;
+
+export const ICGC_LIMITS_WMS_URL =
+  'https://geoserveis.icgc.cat/servei/catalunya/divisions-administratives/wms';
+export const ICGC_LIMITS_WMS_LAYERS = [
+  'divisions_administratives_comarques_250000',
+  'divisions_administratives_comarques_100000',
+  'divisions_administratives_comarques_50000',
+  'divisions_administratives_comarques_5000',
+  'divisions_administratives_municipis_250000',
+  'divisions_administratives_municipis_100000',
+  'divisions_administratives_municipis_50000',
+  'divisions_administratives_municipis_5000',
+  'divisions_administratives_capsdemunicipi_capmunicipi',
+  'divisions_administratives_capsdemunicipi_capcomarca'
+].join(',');
+
+export const CATASTRO_WMS_URL =
+  'https://ovc.catastro.meh.es/Cartografia/WMS/ServidorWMS.aspx';
 
 export class MapEngine {
   constructor() {
     this.map = null;
     this.baseLayers = {};
+    this.overlayLayers = {};
+    this.overlayState = { towers: true, icgc_limits: false, catastro: false };
     this.activeBase = 'icgc_topo';
     this.towersLayer = null;
     this.incidentLayer = null;
+    this.measureLayer = null;
     this.radarMode = false;
+
+    this.measureActive = false;
+    this.measurePoints = [];
+    this.onMeasureUpdate = null;
+
+    this.pickCallback = null;
+    this.pickCancelCallback = null;
   }
 
   init(mapContainerId, radarContainerId, cursorHudId = 'map-cursor-utm') {
@@ -64,16 +93,40 @@ export class MapEngine {
     };
 
     this.baseLayers.icgc_topo.addTo(this.map);
+
     this.towersLayer = L.layerGroup().addTo(this.map);
     this.incidentLayer = L.layerGroup().addTo(this.map);
+    this.measureLayer = L.layerGroup().addTo(this.map);
 
-    // Lectura en directe de coordenades ETRS89 UTM 31T sota el cursor
+    this.overlayLayers = {
+      towers: this.towersLayer,
+      icgc_limits: L.tileLayer.wms(ICGC_LIMITS_WMS_URL, {
+        layers: ICGC_LIMITS_WMS_LAYERS,
+        format: 'image/png',
+        transparent: true,
+        opacity: 0.88,
+        zIndex: 420,
+        attribution: '© ICGC Divisions Administratives'
+      }),
+      catastro: L.tileLayer.wms(CATASTRO_WMS_URL, {
+        layers: 'Catastro',
+        format: 'image/png',
+        transparent: true,
+        opacity: 0.72,
+        maxZoom: 20,
+        zIndex: 430,
+        attribution: '© Dirección General del Catastro'
+      })
+    };
+
     this.map.on('mousemove', (ev) => {
       const hud = document.getElementById(this.cursorHudId);
       if (!hud) return;
       const utm = latLonToUtm31T(ev.latlng.lat, ev.latlng.lng);
       hud.textContent = `ETRS89 ${formatUtm31T(utm.utmX, utm.utmY)}`;
     });
+
+    this.map.on('click', (ev) => this.handleMapClick(ev));
 
     this.renderTowers();
   }
@@ -84,6 +137,22 @@ export class MapEngine {
     Object.values(this.baseLayers).forEach((layer) => this.map.removeLayer(layer));
     this.baseLayers[key].addTo(this.map);
     this.activeBase = key;
+  }
+
+  toggleOverlay(key, enabled) {
+    if (!this.map || !this.overlayLayers[key]) return;
+    this.overlayState[key] = Boolean(enabled);
+    if (enabled) {
+      if (!this.map.hasLayer(this.overlayLayers[key])) {
+        this.overlayLayers[key].addTo(this.map);
+      }
+    } else if (this.map.hasLayer(this.overlayLayers[key])) {
+      this.map.removeLayer(this.overlayLayers[key]);
+    }
+  }
+
+  getOverlayState() {
+    return { ...this.overlayState };
   }
 
   setRadarMode(enabled, incident = null, sightings = []) {
@@ -103,10 +172,147 @@ export class MapEngine {
     }
   }
 
+  /* ---- Selector de punt al mapa (per + Visual Ràdio o Gestor de Torres) ---- */
+  startPointPick(onPick, onCancel = null) {
+    if (!this.map) return;
+    this.setRadarMode(false);
+    this.stopMeasureMode();
+    this.pickCallback = onPick;
+    this.pickCancelCallback = onCancel;
+    this.map.getContainer().style.cursor = 'crosshair';
+  }
+
+  cancelPointPick() {
+    const cancelCb = this.pickCancelCallback;
+    this.pickCallback = null;
+    this.pickCancelCallback = null;
+    if (this.map) this.map.getContainer().style.cursor = '';
+    if (typeof cancelCb === 'function') cancelCb();
+  }
+
+  /* ---- Mesurador tàctic (Regle de 2 clics: distància i rumb UTM) ---- */
+  toggleMeasureMode(onUpdate = null) {
+    if (this.measureActive) {
+      this.stopMeasureMode();
+      return false;
+    }
+    this.setRadarMode(false);
+    this.cancelPointPick();
+    this.measureActive = true;
+    this.measurePoints = [];
+    this.onMeasureUpdate = onUpdate;
+    if (this.measureLayer) this.measureLayer.clearLayers();
+    if (this.map) this.map.getContainer().style.cursor = 'crosshair';
+    if (typeof this.onMeasureUpdate === 'function') {
+      this.onMeasureUpdate({ active: true, step: 0 });
+    }
+    return true;
+  }
+
+  clearMeasurement() {
+    this.measurePoints = [];
+    if (this.measureLayer) this.measureLayer.clearLayers();
+    if (typeof this.onMeasureUpdate === 'function') {
+      this.onMeasureUpdate({ active: this.measureActive, step: 0 });
+    }
+  }
+
+  stopMeasureMode() {
+    this.measureActive = false;
+    this.measurePoints = [];
+    if (this.measureLayer) this.measureLayer.clearLayers();
+    if (this.map) this.map.getContainer().style.cursor = '';
+    if (typeof this.onMeasureUpdate === 'function') {
+      this.onMeasureUpdate({ active: false, step: 0 });
+    }
+  }
+
+  handleMapClick(ev) {
+    const lat = ev.latlng.lat;
+    const lon = ev.latlng.lng;
+    const utm = latLonToUtm31T(lat, lon);
+    const pt = {
+      lat: Number(lat.toFixed(6)),
+      lon: Number(lon.toFixed(6)),
+      utmX: Number(utm.utmX.toFixed(1)),
+      utmY: Number(utm.utmY.toFixed(1))
+    };
+
+    if (this.pickCallback) {
+      const cb = this.pickCallback;
+      this.pickCallback = null;
+      this.pickCancelCallback = null;
+      if (this.map) this.map.getContainer().style.cursor = '';
+      cb(pt);
+      return;
+    }
+
+    if (!this.measureActive || !this.measureLayer) return;
+
+    if (this.measurePoints.length >= 2) {
+      this.measurePoints = [];
+      this.measureLayer.clearLayers();
+    }
+
+    this.measurePoints.push(pt);
+
+    L.circleMarker([pt.lat, pt.lon], {
+      radius: 6,
+      color: '#FFFFFF',
+      weight: 2,
+      fillColor: '#2563EB',
+      fillOpacity: 1
+    })
+      .bindTooltip(this.measurePoints.length === 1 ? 'Punt A' : 'Punt B', { direction: 'top' })
+      .addTo(this.measureLayer);
+
+    if (this.measurePoints.length === 1) {
+      if (typeof this.onMeasureUpdate === 'function') {
+        this.onMeasureUpdate({ active: true, step: 1, pointA: pt });
+      }
+      return;
+    }
+
+    const [a, b] = this.measurePoints;
+    const { distanceM, bearingDeg } = utmDistanceAndBearing(a.utmX, a.utmY, b.utmX, b.utmY);
+    const backBearingDeg = (bearingDeg + 180) % 360;
+    const distLabel = distanceM >= 1000 ? `${(distanceM / 1000).toFixed(2)} km` : `${Math.round(distanceM)} m`;
+
+    const line = L.polyline(
+      [
+        [a.lat, a.lon],
+        [b.lat, b.lon]
+      ],
+      { color: '#2563EB', weight: 3, dashArray: '8 6', opacity: 0.95 }
+    ).addTo(this.measureLayer);
+
+    line
+      .bindTooltip(`${distLabel} · ${bearingDeg.toFixed(1)}° UTM`, {
+        permanent: true,
+        direction: 'center',
+        className: 'measure-tooltip'
+      })
+      .openTooltip();
+
+    if (typeof this.onMeasureUpdate === 'function') {
+      this.onMeasureUpdate({
+        active: true,
+        step: 2,
+        pointA: a,
+        pointB: b,
+        distanceM,
+        distLabel,
+        bearingAB: bearingDeg,
+        bearingBA: backBearingDeg
+      });
+    }
+  }
+
   renderTowers() {
     if (!this.towersLayer) return;
     this.towersLayer.clearLayers();
-    for (const t of TOWERS_CATALOG) {
+    const towers = getActiveTowers();
+    for (const t of towers) {
       L.circleMarker([t.lat, t.lon], {
         radius: 5,
         color: '#1B4332',

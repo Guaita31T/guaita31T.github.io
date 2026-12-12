@@ -1,11 +1,11 @@
 /**
- * @fileoverview Capa de sincronització desacoblada v2.5.0:
- * - SimulatorAdapter: BroadcastChannel + IndexedDB + auditoria local.
+ * @fileoverview Capa de sincronització desacoblada v2.9.0:
+ * - SimulatorAdapter: BroadcastChannel + IndexedDB + auditoria local + torres/personal demo.
  * - SupabaseAdapter: PostgreSQL + Supabase Realtime + Storage privat + auditoria forense SQL.
- * - Gestió neta de descarts individuals/massius, eliminació sense retorn de visuals i avís acústic.
+ * - Suporta catàleg dinàmic de torres (`fixed_points`), fusió d'incidents i gestió de personal (`profiles`).
  * @project Guaita31T
  * @module services/sync-service
- * @version 2.5.0
+ * @version 2.9.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -18,12 +18,21 @@ import {
   generateUuid,
   getUnassignedSightings
 } from '../core/state.js';
+import { TOWERS_CATALOG, normalizeTowerRecord } from '../data/towers-catalog.js';
 import { offlineStorage } from './storage-offline.js';
 import { SUPABASE_CONFIG, hasSupabaseCredentials } from '../config/supabase-config.js';
 import { getSupabaseClient, authService, getOrCreateCitizenDeviceHash } from './auth-service.js';
 import { audioAlert } from './audio-alert.js';
 
 const CHANNEL_NAME = 'guaita31t_realtime_bus';
+
+const DEMO_PROFILES = [
+  { id: 'sim-coord-1', callsign: 'CECAT', role: 'coord', sector_id: 'METRO_NORD', default_tower_id: null, is_active: true },
+  { id: 'sim-pvi-1', callsign: 'AG-MN-01', role: 'pvi', sector_id: 'METRO_NORD', default_tower_id: null, is_active: true },
+  { id: 'sim-pvi-2', callsign: 'AG-MS-02', role: 'pvi', sector_id: 'METRO_SUD', default_tower_id: null, is_active: true },
+  { id: 'sim-tower-1', callsign: 'T-FOXTROT', role: 'tower', sector_id: 'METRO_NORD', default_tower_id: 't-collserola', is_active: true },
+  { id: 'sim-ranger-1', callsign: 'GP-SANTLL', role: 'park_ranger', sector_id: 'METRO_NORD', default_tower_id: null, is_active: true }
+];
 
 function dataUrlToBlob(dataUrl) {
   const [meta, b64] = dataUrl.split(',');
@@ -65,9 +74,11 @@ class SimulatorAdapter {
   }
 
   async bootstrap() {
-    const [incidents, sightings, outbox, savedTheme, savedDecl] = await Promise.all([
+    const [incidents, sightings, savedTowers, savedProfiles, outbox, savedTheme, savedDecl] = await Promise.all([
       offlineStorage.getAllIncidents(),
       offlineStorage.getAllSightings(),
+      offlineStorage.getAllTowers(),
+      offlineStorage.getAllProfiles(),
       offlineStorage.getOutbox(),
       offlineStorage.getMeta('theme'),
       offlineStorage.getMeta('declinationDeg')
@@ -75,6 +86,21 @@ class SimulatorAdapter {
 
     state.incidents = incidents.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
     state.sightings = sightings.sort((a, b) => new Date(b.captured_at) - new Date(a.captured_at));
+
+    if (savedTowers.length > 0) {
+      state.towers = savedTowers.map(normalizeTowerRecord).sort((a, b) => a.code.localeCompare(b.code));
+    } else {
+      state.towers = TOWERS_CATALOG.map((t) => ({ ...t }));
+      await Promise.all(state.towers.map((t) => offlineStorage.saveTower(t)));
+    }
+
+    if (savedProfiles.length > 0) {
+      state.profiles = savedProfiles;
+    } else {
+      state.profiles = DEMO_PROFILES.map((p) => ({ ...p }));
+      await Promise.all(state.profiles.map((p) => offlineStorage.saveProfile(p)));
+    }
+
     state.offlineQueueCount = outbox.length;
     if (savedTheme) state.theme = savedTheme;
     if (savedDecl != null) state.declinationDeg = Number(savedDecl);
@@ -104,7 +130,65 @@ class SimulatorAdapter {
     }
     if (msg.type === 'DELETE_INCIDENT') await this.deleteIncidentLocal(msg.payload.id, false);
     if (msg.type === 'DISCARD_UNASSIGNED') await this.discardUnassignedLocal(msg.payload.ids || [], false);
+    if (msg.type === 'TOWERS_CHANGED') await this.loadTowers();
     if (msg.type === 'RESET_DEMO') await this.bootstrap();
+  }
+
+  async loadTowers() {
+    const rows = await offlineStorage.getAllTowers();
+    state.towers = rows.length
+      ? rows.map(normalizeTowerRecord).sort((a, b) => a.code.localeCompare(b.code))
+      : TOWERS_CATALOG.map((t) => ({ ...t }));
+    notifyState('towers_updated');
+    return state.towers;
+  }
+
+  async saveTower(rawTower) {
+    const tower = normalizeTowerRecord({ ...rawTower, id: rawTower.id || generateUuid() });
+    const idx = state.towers.findIndex((t) => t.id === tower.id || t.code === tower.code);
+    if (idx >= 0) {
+      tower.id = state.towers[idx].id;
+      state.towers[idx] = tower;
+    } else {
+      state.towers.push(tower);
+    }
+    state.towers.sort((a, b) => a.code.localeCompare(b.code));
+    await offlineStorage.saveTower(tower);
+    notifyState('towers_updated');
+    this.broadcast('TOWERS_CHANGED', { id: tower.id });
+    return tower;
+  }
+
+  async deleteTower(towerId) {
+    state.towers = state.towers.filter((t) => t.id !== towerId);
+    await offlineStorage.deleteTower(towerId);
+    notifyState('towers_updated');
+    this.broadcast('TOWERS_CHANGED', { id: towerId });
+  }
+
+  async importTowersBatch(rawList) {
+    let count = 0;
+    for (const raw of rawList) {
+      await this.saveTower(raw);
+      count++;
+    }
+    return count;
+  }
+
+  async loadProfiles() {
+    const rows = await offlineStorage.getAllProfiles();
+    state.profiles = rows.length ? rows : DEMO_PROFILES.map((p) => ({ ...p }));
+    return state.profiles;
+  }
+
+  async updateProfile(profilePatch) {
+    const idx = state.profiles.findIndex((p) => p.id === profilePatch.id);
+    if (idx < 0) throw new Error('Perfil no trobat.');
+    const updated = { ...state.profiles[idx], ...profilePatch, updated_at: new Date().toISOString() };
+    state.profiles[idx] = updated;
+    await offlineStorage.saveProfile(updated);
+    notifyState('profiles_updated');
+    return updated;
   }
 
   async applyIncidentLocal(incident, shouldBroadcast = true) {
@@ -167,6 +251,40 @@ class SimulatorAdapter {
     if (shouldBroadcast) this.broadcast('UPSERT_SIGHTING', sighting);
   }
 
+  async mergeIncidents(sourceId, targetId) {
+    if (!sourceId || !targetId || sourceId === targetId) throw new Error('Selecciona dos incidents diferents.');
+    const source = state.incidents.find((i) => i.id === sourceId);
+    const target = state.incidents.find((i) => i.id === targetId);
+    if (!source || !target) throw new Error('Incident no trobat.');
+
+    let movedCount = 0;
+    for (const s of state.sightings) {
+      if (s.incident_id === sourceId) {
+        s.incident_id = targetId;
+        await offlineStorage.saveSighting(s);
+        movedCount++;
+      }
+    }
+
+    const mergeNote = `Fusionat amb ${source.code} (${source.title}) el ${new Date().toLocaleString('ca-ES')}.`;
+    target.notes = target.notes ? `${target.notes}\n${mergeNote}` : mergeNote;
+    await offlineStorage.saveIncident(target);
+
+    state.incidents = state.incidents.filter((i) => i.id !== sourceId);
+    await offlineStorage.deleteIncident(sourceId);
+
+    await this.logLocalAudit(targetId, null, 'INCIDENT_MERGED', {
+      source_code: source.code,
+      moved_sightings: movedCount
+    });
+
+    state.selectedIncidentId = targetId;
+    recomputeAllTriangulations();
+    notifyState('incident_merged');
+    this.broadcast('RESET_DEMO', {});
+    return { movedCount, targetCode: target.code, sourceCode: source.code };
+  }
+
   async discardSighting(sightingId) {
     const s = state.sightings.find((x) => x.id === sightingId);
     if (!s) return;
@@ -196,7 +314,6 @@ class SimulatorAdapter {
 
   async deleteIncidentLocal(incidentId, shouldBroadcast = true) {
     state.incidents = state.incidents.filter((i) => i.id !== incidentId);
-    // Marquem les visuals associades com a descartades perquè no tornin a la safata pendent
     for (const s of state.sightings) {
       if (s.incident_id === incidentId) {
         s.incident_id = null;
@@ -330,6 +447,24 @@ class SupabaseAdapter {
     };
   }
 
+  uiToDbTower(tower, includeActive = true) {
+    const row = {
+      code: tower.code,
+      name: tower.name,
+      sector_id: tower.sectorId || tower.sector_id || 'METRO_NORD',
+      sector_name: tower.sectorName || tower.sector_name || 'Metropolità Nord',
+      comarca: tower.comarca || 'Vallès Occidental',
+      lat: tower.lat,
+      lon: tower.lon,
+      utm_x: tower.utm_x,
+      utm_y: tower.utm_y,
+      elevation_m: Math.round(tower.elevation_m || 0)
+    };
+    if (tower.id && /^[0-9a-f-]{36}$/i.test(tower.id)) row.id = tower.id;
+    if (includeActive) row.is_active = tower.is_active !== false;
+    return row;
+  }
+
   async resolveSignedPhoto(photoPath) {
     if (!photoPath) return null;
     if (photoPath.startsWith('data:') || photoPath.startsWith('http')) return photoPath;
@@ -363,6 +498,133 @@ class SupabaseAdapter {
     return { ...row, photo_data: signedUrl };
   }
 
+  async loadTowers() {
+    const sb = getSupabaseClient();
+    if (navigator.onLine && sb) {
+      const { data, error } = await sb.from('fixed_points').select('*').order('code', { ascending: true });
+      if (!error && Array.isArray(data) && data.length > 0) {
+        state.towers = data.map(normalizeTowerRecord);
+        await Promise.all(state.towers.map((t) => offlineStorage.saveTower(t)));
+        notifyState('towers_updated');
+        return state.towers;
+      }
+    }
+    const local = await offlineStorage.getAllTowers();
+    if (local.length > 0) {
+      state.towers = local.map(normalizeTowerRecord).sort((a, b) => a.code.localeCompare(b.code));
+    } else {
+      state.towers = TOWERS_CATALOG.map((t) => ({ ...t }));
+    }
+    notifyState('towers_updated');
+    return state.towers;
+  }
+
+  async saveTower(rawTower) {
+    const sb = getSupabaseClient();
+    const tower = normalizeTowerRecord(rawTower);
+
+    if (navigator.onLine && sb && authService.isCoordinator()) {
+      let res = await sb
+        .from('fixed_points')
+        .upsert(this.uiToDbTower(tower, true), { onConflict: 'code' })
+        .select('*')
+        .single();
+
+      // Compatibilitat automàtica si encara no s'ha executat 03_migracio_v290.sql (columna is_active)
+      if (res.error && /is_active/i.test(res.error.message || '')) {
+        res = await sb
+          .from('fixed_points')
+          .upsert(this.uiToDbTower(tower, false), { onConflict: 'code' })
+          .select('*')
+          .single();
+      }
+      if (res.error) throw res.error;
+
+      const saved = normalizeTowerRecord({ ...res.data, is_active: tower.is_active });
+      const idx = state.towers.findIndex((t) => t.id === saved.id || t.code === saved.code);
+      if (idx >= 0) state.towers[idx] = saved;
+      else state.towers.push(saved);
+      state.towers.sort((a, b) => a.code.localeCompare(b.code));
+      await offlineStorage.saveTower(saved);
+      notifyState('towers_updated');
+      return saved;
+    }
+
+    tower.id = tower.id || generateUuid();
+    const idx = state.towers.findIndex((t) => t.id === tower.id || t.code === tower.code);
+    if (idx >= 0) state.towers[idx] = tower;
+    else state.towers.push(tower);
+    state.towers.sort((a, b) => a.code.localeCompare(b.code));
+    await offlineStorage.saveTower(tower);
+    notifyState('towers_updated');
+    return tower;
+  }
+
+  async deleteTower(towerId) {
+    const sb = getSupabaseClient();
+    if (navigator.onLine && sb && authService.isCoordinator() && /^[0-9a-f-]{36}$/i.test(towerId)) {
+      const { error } = await sb.from('fixed_points').delete().eq('id', towerId);
+      if (error) throw error;
+    }
+    state.towers = state.towers.filter((t) => t.id !== towerId);
+    await offlineStorage.deleteTower(towerId);
+    notifyState('towers_updated');
+  }
+
+  async importTowersBatch(rawList) {
+    let count = 0;
+    for (const raw of rawList) {
+      await this.saveTower(raw);
+      count++;
+    }
+    return count;
+  }
+
+  async loadProfiles() {
+    const sb = getSupabaseClient();
+    if (!sb || !navigator.onLine || !authService.isCoordinator()) {
+      return state.profiles;
+    }
+    const { data, error } = await sb
+      .from('profiles')
+      .select('id, callsign, role, sector_id, default_tower_id, is_active, updated_at')
+      .order('role', { ascending: true })
+      .order('callsign', { ascending: true });
+    if (error) throw error;
+    state.profiles = data || [];
+    for (const p of state.profiles) {
+      this.profileCallsignCache.set(p.id, p.callsign);
+    }
+    notifyState('profiles_updated');
+    return state.profiles;
+  }
+
+  async updateProfile(profilePatch) {
+    const sb = getSupabaseClient();
+    if (!sb || !navigator.onLine || !authService.isCoordinator()) {
+      throw new Error('Cal connexió i rol de Coordinació per gestionar el personal.');
+    }
+    const { data, error } = await sb
+      .from('profiles')
+      .update({
+        callsign: profilePatch.callsign,
+        role: profilePatch.role,
+        sector_id: profilePatch.sector_id,
+        default_tower_id: profilePatch.default_tower_id || null,
+        is_active: Boolean(profilePatch.is_active)
+      })
+      .eq('id', profilePatch.id)
+      .select('id, callsign, role, sector_id, default_tower_id, is_active, updated_at')
+      .single();
+    if (error) throw error;
+
+    const idx = state.profiles.findIndex((p) => p.id === data.id);
+    if (idx >= 0) state.profiles[idx] = data;
+    this.profileCallsignCache.set(data.id, data.callsign);
+    notifyState('profiles_updated');
+    return data;
+  }
+
   async bootstrap() {
     const [savedTheme, savedDecl, outbox] = await Promise.all([
       offlineStorage.getMeta('theme'),
@@ -374,6 +636,7 @@ class SupabaseAdapter {
     state.offlineQueueCount = outbox.length;
 
     await authService.init();
+    await this.loadTowers();
 
     if (!authService.isAuthenticatedStaff()) {
       state.incidents = [];
@@ -404,9 +667,11 @@ class SupabaseAdapter {
     if (!sb || !authService.isAuthenticatedStaff()) return;
 
     const [{ data: incRows }, { data: sightRows }] = await Promise.all([
-      sb.from('incidents').select('*').order('created_at', { ascending: false }).limit(100),
-      sb.from('sightings').select('*').order('captured_at', { ascending: false }).limit(400)
+      sb.from('incidents').select('*').order('created_at', { ascending: false }).limit(150),
+      sb.from('sightings').select('*').order('captured_at', { ascending: false }).limit(500)
     ]);
+
+    await this.loadTowers();
 
     state.incidents = (incRows || []).map((r) => this.dbToUiIncident(r));
     state.sightings = await Promise.all((sightRows || []).map((r) => this.hydrateSighting(r)));
@@ -471,6 +736,9 @@ class SupabaseAdapter {
         triggerIncomingAlert(isNew && payload.eventType === 'INSERT');
         notifyState('rt_sighting');
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'fixed_points' }, async () => {
+        await this.loadTowers();
+      })
       .subscribe();
   }
 
@@ -483,6 +751,54 @@ class SupabaseAdapter {
   }
 
   broadcast() {}
+
+  async mergeIncidents(sourceId, targetId) {
+    if (!sourceId || !targetId || sourceId === targetId) throw new Error('Selecciona dos incidents diferents.');
+    const source = state.incidents.find((i) => i.id === sourceId);
+    const target = state.incidents.find((i) => i.id === targetId);
+    if (!source || !target) throw new Error('Incident no trobat.');
+
+    const sb = getSupabaseClient();
+    const toMove = state.sightings.filter((s) => s.incident_id === sourceId);
+
+    if (navigator.onLine && sb && authService.isCoordinator()) {
+      // 1. Reassignem totes les visuals de l'incident duplicat cap al destí (els triggers auditen cada moviment)
+      if (toMove.length > 0) {
+        const { error: moveErr } = await sb
+          .from('sightings')
+          .update({ incident_id: targetId })
+          .eq('incident_id', sourceId);
+        if (moveErr) throw moveErr;
+      }
+
+      // 2. Afegim nota de traçabilitat de fusió a l'incident destí
+      const mergeNote = `Fusionat amb ${source.code} (${source.title}) el ${new Date().toLocaleString('ca-ES')}.`;
+      const mergedNotes = target.notes ? `${target.notes}\n${mergeNote}` : mergeNote;
+      const { error: updErr } = await sb
+        .from('incidents')
+        .update({ notes: mergedNotes })
+        .eq('id', targetId);
+      if (updErr) throw updErr;
+      target.notes = mergedNotes;
+
+      // 3. Eliminem l'incident duplicat (ja no té visuals associades)
+      const { error: delErr } = await sb.from('incidents').delete().eq('id', sourceId);
+      if (delErr) throw delErr;
+    }
+
+    for (const s of toMove) {
+      s.incident_id = targetId;
+      await offlineStorage.saveSighting(s);
+    }
+    state.incidents = state.incidents.filter((i) => i.id !== sourceId);
+    await offlineStorage.saveIncident(target);
+    await offlineStorage.deleteIncident(sourceId);
+
+    state.selectedIncidentId = targetId;
+    recomputeAllTriangulations();
+    notifyState('incident_merged');
+    return { movedCount: toMove.length, targetCode: target.code, sourceCode: source.code };
+  }
 
   async discardSighting(sightingId) {
     const s = state.sightings.find((x) => x.id === sightingId);
@@ -517,14 +833,12 @@ class SupabaseAdapter {
   async deleteIncident(incidentId) {
     const sb = getSupabaseClient();
     if (navigator.onLine && sb && authService.isCoordinator()) {
-      // 1. Primer arxivem/descartem les visuals associades perquè no tornin a la safata pendent
       const { error: sightErr } = await sb
         .from('sightings')
         .update({ validation_status: 'descartada', incident_id: null })
         .eq('incident_id', incidentId);
       if (sightErr) throw sightErr;
 
-      // 2. Eliminem l'incident
       const { error: incErr } = await sb.from('incidents').delete().eq('id', incidentId);
       if (incErr) throw incErr;
     }
@@ -549,7 +863,6 @@ class SupabaseAdapter {
     const sb = getSupabaseClient();
     if (!sb || !incidentId || !navigator.onLine || !authService.isCoordinator()) return [];
 
-    // Carreguem un cop el mapa d'indicatius per mostrar noms llegibles en lloc d'UUIDs
     if (this.profileCallsignCache.size === 0) {
       const { data: profs } = await sb.from('profiles').select('id, callsign');
       for (const p of profs || []) {

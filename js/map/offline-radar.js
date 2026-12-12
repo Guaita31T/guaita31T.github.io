@@ -4,14 +4,14 @@
  * anells de distància (2/5/10 km), cons d'error angular (±σ), barra d'escala i punt triangulat.
  * @project Guaita31T
  * @module map/offline-radar
- * @version 2.6.0
+ * @version 2.9.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
 import { projectUtmPoint, formatUtm31T, ROLE_PROFILE } from '../core/geo-math.js';
-import { TOWERS_CATALOG } from '../data/towers-catalog.js';
+import { getActiveTowers } from '../core/state.js';
 
 export function renderOfflineRadar(container, incident, sightings) {
   if (!container) return;
@@ -113,7 +113,7 @@ export function renderOfflineRadar(container, incident, sightings) {
   }
 
   // 3. Torres de guaita de referència dins l'enquadrament
-  for (const t of TOWERS_CATALOG) {
+  for (const t of getActiveTowers()) {
     if (t.utm_x < minX || t.utm_x > maxX || t.utm_y < minY || t.utm_y > maxY) continue;
     const pt = toSvg(t.utm_x, t.utm_y);
     clippedParts.push(

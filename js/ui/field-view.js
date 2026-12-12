@@ -4,20 +4,20 @@
  * i enviament directe a la safata d'entrada de Sala de Control (l'agrupació la fa Coordinació).
  * @project Guaita31T
  * @module ui/field-view
- * @version 2.8.0
+ * @version 2.9.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
-import { state, notifyState } from '../core/state.js';
+import { state, notifyState, getActiveTowers, getTowerByIdFromState } from '../core/state.js';
 import {
   magneticToGridAzimuth,
   formatUtm31T,
   latLonToUtm31T,
   ROLE_PROFILE
 } from '../core/geo-math.js';
-import { TOWERS_CATALOG, getTowerById, SMOKE_CANT_OPTIONS } from '../data/towers-catalog.js';
+import { SMOKE_CANT_OPTIONS } from '../data/towers-catalog.js';
 import { startGpsWatch, getLastGpsFix, subscribeGps } from '../hardware/geo-sensor.js';
 import { compassHud } from '../hardware/compass-hud.js';
 import { syncService } from '../services/sync-service.js';
@@ -125,7 +125,7 @@ export function renderFieldView() {
           <label class="field-lbl">Torre / Punt fix (opcional)
             <select id="f-tower">
               <option value="">— Posició GPS del dispositiu —</option>
-              ${TOWERS_CATALOG.map((t) => `<option value="${t.id}" ${state.fieldProfile.towerId === t.id ? 'selected' : ''}>${t.name} (${t.elevation_m} m)</option>`).join('')}
+              ${getActiveTowers().map((t) => `<option value="${t.id}" ${state.fieldProfile.towerId === t.id ? 'selected' : ''}>${t.name} (${t.elevation_m} m)</option>`).join('')}
             </select>
           </label>
         </div>
@@ -222,7 +222,7 @@ function bindFieldEvents(container) {
     const tId = e.target.value || null;
     state.fieldProfile.towerId = tId;
     if (tId) {
-      const tower = getTowerById(tId);
+      const tower = getTowerByIdFromState(tId);
       if (tower) {
         if (!(syncService.mode === 'supabase' && !authService.isCoordinator())) {
           state.fieldProfile.observerRole = 'tower';

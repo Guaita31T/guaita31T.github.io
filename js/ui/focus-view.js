@@ -1,10 +1,10 @@
 /**
- * @fileoverview Visor directe de focus triangulat sobre cartografia oficial ICGC (Topogràfic i Ortofoto).
- * S'obre sense iniciar sessió mitjançant paràmetres d'URL (?focus=lat,lon&r=radi&c=codi),
- * marcant el punt exacte del focus, el cercle d'incertesa al 95% i la posició GPS de l'equip desplaçat.
+ * @fileoverview Visor directe de focus triangulat sobre cartografia oficial ICGC (Topogràfic,
+ * Ortofoto, Límits municipals i Cadastre). Adapta els botons entre ordinador (GPX + Codi QR)
+ * i mòbil (obertura directa a OsmAnd/OruxMaps via geo: + GPS en directe).
  * @project Guaita31T
  * @module ui/focus-view
- * @version 2.8.2
+ * @version 2.9.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -12,11 +12,52 @@
 
 import { latLonToUtm31T, utmDistanceAndBearing, formatUtm31T } from '../core/geo-math.js';
 import { startGpsWatch } from '../hardware/geo-sensor.js';
+import { ICGC_LIMITS_WMS_URL, ICGC_LIMITS_WMS_LAYERS, CATASTRO_WMS_URL } from '../map/map-engine.js';
+import { openQrModal } from '../utils/qr-svg.js';
 import { showToast } from '../app.js';
 
 let focusMap = null;
 let responderMarker = null;
 let responderLine = null;
+
+function isMobileDevice() {
+  return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
+    (navigator.maxTouchPoints > 1 && window.innerWidth < 900);
+}
+
+function escapeXml(str = '') {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function downloadSingleFocusGpx({ lat, lon, radiusM, code, muni, utmText }) {
+  const desc = `${code}${muni ? ` · ${muni}` : ''} | ETRS89 ${utmText}${radiusM > 0 ? ` (±${Math.round(radiusM)} m)` : ''}`;
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Guaita31T v2.9.0" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata>
+    <name>${escapeXml(`Guaita31T · ${code}`)}</name>
+    <time>${new Date().toISOString()}</time>
+  </metadata>
+  <wpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}">
+    <name>${escapeXml(`${code} FOCUS`)}</name>
+    <desc>${escapeXml(desc)}</desc>
+    <sym>Flag, Red</sym>
+  </wpt>
+</gpx>`;
+  const blob = new Blob([gpx], { type: 'application/gpx+xml' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${code.replace(/[^A-Za-z0-9_-]/g, '_')}.gpx`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
 
 export function parseFocusFromUrl() {
   const params = new URLSearchParams(window.location.search);
@@ -45,6 +86,7 @@ export function renderFocusView(focusData) {
   const utm = latLonToUtm31T(lat, lon);
   const utmText = formatUtm31T(utm.utmX, utm.utmY);
   const isPrelim = mode === 'preliminary';
+  const mobile = isMobileDevice();
 
   const gMapsDir = `https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(6)},${lon.toFixed(6)}`;
   const geoUri = `geo:${lat.toFixed(6)},${lon.toFixed(6)}?q=${lat.toFixed(6)},${lon.toFixed(6)}(${encodeURIComponent(code)})`;
@@ -67,7 +109,13 @@ export function renderFocusView(focusData) {
         <div class="focus-bar-actions">
           <button id="focus-btn-gps" type="button" class="btn btn-forest btn-sm">La meva posició (GPS)</button>
           <a href="${gMapsDir}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">Ruta Google Maps</a>
-          <a href="${geoUri}" class="btn btn-amber btn-sm" title="Obrir punt a OsmAnd, OruxMaps o app GPS del mòbil">App GPS (OsmAnd)</a>
+          ${
+            mobile
+              ? `<a href="${geoUri}" class="btn btn-amber btn-sm" title="Obrir punt a OsmAnd, OruxMaps o app GPS del mòbil">App GPS (OsmAnd)</a>`
+              : ''
+          }
+          <button id="focus-btn-gpx" type="button" class="btn btn-amber btn-sm" title="Descarregar punt GPX per a OsmAnd, QGIS o Garmin">Descarregar GPX</button>
+          <button id="focus-btn-qr" type="button" class="btn btn-secondary btn-sm" title="Escanejar amb un telèfon mòbil">Codi QR</button>
           <a href="${vissirUrl}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">VISSIR ICGC</a>
           <button id="focus-btn-copy" type="button" class="btn btn-secondary btn-sm">Copiar UTM</button>
         </div>
@@ -78,6 +126,8 @@ export function renderFocusView(focusData) {
           <button class="btn btn-secondary btn-sm" data-focus-layer="icgc_topo">ICGC Topogràfic</button>
           <button class="btn btn-secondary btn-sm" data-focus-layer="icgc_orto">ICGC Ortofoto</button>
           <button class="btn btn-secondary btn-sm" data-focus-layer="osm">OSM</button>
+          <label class="overlay-chip"><input type="checkbox" data-focus-overlay="icgc_limits" /> Límits ICGC</label>
+          <label class="overlay-chip"><input type="checkbox" data-focus-overlay="catastro" /> Cadastre</label>
         </div>
         <div id="focus-map-canvas"></div>
       </div>
@@ -109,6 +159,24 @@ export function renderFocusView(focusData) {
     })
   };
   layers.icgc_topo.addTo(focusMap);
+
+  const overlays = {
+    icgc_limits: L.tileLayer.wms(ICGC_LIMITS_WMS_URL, {
+      layers: ICGC_LIMITS_WMS_LAYERS,
+      format: 'image/png',
+      transparent: true,
+      opacity: 0.88,
+      attribution: '© ICGC Divisions Administratives'
+    }),
+    catastro: L.tileLayer.wms(CATASTRO_WMS_URL, {
+      layers: 'Catastro',
+      format: 'image/png',
+      transparent: true,
+      opacity: 0.72,
+      maxZoom: 20,
+      attribution: '© Dirección General del Catastro'
+    })
+  };
 
   const strokeColor = isPrelim ? '#D97706' : '#C8102E';
 
@@ -145,6 +213,28 @@ export function renderFocusView(focusData) {
       layers[key].addTo(focusMap);
     };
   });
+
+  container.querySelectorAll('[data-focus-overlay]').forEach((chk) => {
+    chk.onchange = () => {
+      const layer = overlays[chk.dataset.focusOverlay];
+      if (!layer) return;
+      if (chk.checked) layer.addTo(focusMap);
+      else focusMap.removeLayer(layer);
+    };
+  });
+
+  document.getElementById('focus-btn-gpx').onclick = () => {
+    downloadSingleFocusGpx({ lat, lon, radiusM, code, muni, utmText });
+    showToast(`Fitxer ${code}.gpx descarregat (OsmAnd / Garmin / QGIS).`);
+  };
+
+  document.getElementById('focus-btn-qr').onclick = () => {
+    openQrModal({
+      url: window.location.href,
+      title: `Codi QR · ${code}`,
+      subtitle: `ETRS89 ${utmText}${muni ? ` · ${muni}` : ''}`
+    });
+  };
 
   document.getElementById('focus-btn-copy').onclick = async () => {
     await navigator.clipboard?.writeText(`ETRS89 ${utmText}`).catch(() => {});

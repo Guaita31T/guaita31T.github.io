@@ -1,0 +1,947 @@
+/**
+ * @fileoverview Modals avançats de Sala de Control (Coordinació) v2.9.0:
+ * - Entrada ràpida "+ Visual per Ràdio" (torre, clic al mapa o UTM)
+ * - Fusió d'incidents duplicats amb traçabilitat
+ * - Gestor dinàmic de Torres i Punts de Guaita (CRUD + importació/exportació CSV)
+ * - Panell d'Estadístiques de Campanya (KPIs, rànquing d'activitat, CSV i informe imprimible)
+ * - Control de personal / agents sense SQL (public.profiles)
+ * @project Guaita31T
+ * @module ui/coord-modals
+ * @version 2.9.0
+ * @author Lluís Calsina Pipó - Guaita31T
+ * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
+ * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
+ */
+
+import {
+  state,
+  isClosedStatus,
+  getAllTowers,
+  getActiveTowers,
+  getTowerByIdFromState,
+  getIncidentSightings,
+  notifyState
+} from '../core/state.js';
+import {
+  magneticToGridAzimuth,
+  utm31TToLatLon,
+  latLonToUtm31T,
+  formatUtm31T,
+  ROLE_PROFILE
+} from '../core/geo-math.js';
+import { formatIncidentStatus } from '../core/labels.js';
+import { SECTORS_CATALOG, getAllComarques, getSectorNameById } from '../data/towers-catalog.js';
+import { syncService } from '../services/sync-service.js';
+import { mapEngine } from '../map/map-engine.js';
+import { showToast } from '../app.js';
+
+function getOrCreateModal(id) {
+  let modal = document.getElementById(id);
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = id;
+    modal.className = 'modal-backdrop';
+    document.body.appendChild(modal);
+  }
+  return modal;
+}
+
+function downloadFile(filename, content, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function showPickBanner(message, onCancel) {
+  const hud = document.getElementById('map-pick-hud');
+  if (!hud) return;
+  hud.innerHTML = `
+    <span>${message}</span>
+    <button id="map-pick-cancel" type="button" class="btn btn-secondary btn-sm">Cancel·lar</button>
+  `;
+  hud.classList.remove('hidden');
+  document.getElementById('map-pick-cancel').onclick = () => {
+    hud.classList.add('hidden');
+    mapEngine.cancelPointPick();
+    if (typeof onCancel === 'function') onCancel();
+  };
+}
+
+function hidePickBanner() {
+  const hud = document.getElementById('map-pick-hud');
+  if (hud) hud.classList.add('hidden');
+}
+
+/* ============================================================================
+ * 1. ENTRADA RÀPIDA «+ VISUAL PER RÀDIO» DES DE COORDINACIÓ
+ * ========================================================================== */
+export function openRadioSightingModal(defaultIncidentId = null, prefill = null) {
+  const modal = getOrCreateModal('radio-sighting-modal');
+  const towers = getActiveTowers();
+  const activeIncidents = state.incidents.filter((i) => !isClosedStatus(i.status));
+  const selectedIncId = prefill?.incidentId ?? defaultIncidentId ?? state.selectedIncidentId ?? '';
+
+  const draft = {
+    sourceMode: prefill?.sourceMode || 'tower',
+    towerId: prefill?.towerId || (towers[0]?.id || ''),
+    callsign: prefill?.callsign || (towers[0]?.code || 'T-GUAITA'),
+    role: prefill?.role || 'tower',
+    utmX: prefill?.utmX ?? (towers[0]?.utm_x || 425000),
+    utmY: prefill?.utmY ?? (towers[0]?.utm_y || 4598000),
+    azimuth: prefill?.azimuth ?? '',
+    bearingRef: prefill?.bearingRef || 'grid', // 'grid' (alidada/UTM) | 'magnetic'
+    incidentId: selectedIncId,
+    notes: prefill?.notes || ''
+  };
+
+  modal.innerHTML = `
+    <div class="card modal-card" style="max-width:500px;">
+      <div class="card-title">
+        <span>+ Entrada Ràpida de Visual per Ràdio</span>
+        <button id="radio-close" type="button" class="btn btn-secondary btn-sm">✕</button>
+      </div>
+      <p style="margin:0 0 10px 0;font-size:0.8rem;color:var(--text-muted);">
+        Introdueix en segons un rumb cantat per emissora (Torre, Unitat PVI, ADF o Guarda) sense que l'agent hagi d'usar el mòbil.
+      </p>
+
+      <form id="radio-form" style="display:flex;flex-direction:column;gap:10px;">
+        <div class="form-grid">
+          <label class="field-lbl">Origen de la visual
+            <select id="r-tower">
+              <option value="">— Punt manual / Clic al mapa —</option>
+              ${towers.map((t) => `<option value="${t.id}" ${draft.towerId === t.id && draft.sourceMode === 'tower' ? 'selected' : ''}>${t.code} · ${t.name}</option>`).join('')}
+            </select>
+          </label>
+          <label class="field-lbl">Destí
+            <select id="r-incident">
+              <option value="">— Safata pendent d'agrupar —</option>
+              ${activeIncidents.map((i) => `<option value="${i.id}" ${draft.incidentId === i.id ? 'selected' : ''}>${i.code} · ${i.title.slice(0, 28)}</option>`).join('')}
+            </select>
+          </label>
+        </div>
+
+        <div class="form-grid">
+          <label class="field-lbl">Indicatiu unitat / torre
+            <input id="r-callsign" type="text" required value="${draft.callsign}" placeholder="Ex. T-PUIGCREU o ADF-247" />
+          </label>
+          <label class="field-lbl">Rol observador
+            <select id="r-role">
+              <option value="tower" ${draft.role === 'tower' ? 'selected' : ''}>Torre / Guaita fixa (±1.5°)</option>
+              <option value="pvi" ${draft.role === 'pvi' ? 'selected' : ''}>Vigilant / Agent (±3°)</option>
+              <option value="park_ranger" ${draft.role === 'park_ranger' ? 'selected' : ''}>Guarda de Parc (±2.5°)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="form-grid" style="align-items:end;">
+          <label class="field-lbl">UTM 31T Est (X)
+            <input id="r-utmx" type="number" step="1" required value="${Math.round(draft.utmX)}" />
+          </label>
+          <label class="field-lbl">UTM 31T Nord (Y)
+            <input id="r-utmy" type="number" step="1" required value="${Math.round(draft.utmY)}" />
+          </label>
+        </div>
+        <button id="r-pick-map" type="button" class="btn btn-secondary btn-sm">Marcar posició de l'observador al mapa (1 clic)</button>
+
+        <div class="form-grid">
+          <label class="field-lbl">Azimut cantat (0–359.9°)
+            <input id="r-azimuth" type="number" min="0" max="359.9" step="0.1" required value="${draft.azimuth}" placeholder="Ex. 184.5" autofocus />
+          </label>
+          <label class="field-lbl">Referència del rumb
+            <select id="r-ref">
+              <option value="grid" ${draft.bearingRef === 'grid' ? 'selected' : ''}>Alidada / Nord Mapa (UTM)</option>
+              <option value="magnetic" ${draft.bearingRef === 'magnetic' ? 'selected' : ''}>Brúixola Magnètica (aplica δ +1.9°)</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="field-lbl">Observacions / Cant de columna (opcional)
+          <input id="r-notes" type="text" value="${draft.notes}" placeholder="Ex. fum gris fosc en augment rere carena" />
+        </label>
+
+        <div style="display:flex;gap:8px;margin-top:4px;">
+          <button type="submit" class="btn btn-primary" style="flex:1;">Registrar Visual i Recalcular</button>
+          <button id="radio-cancel" type="button" class="btn btn-secondary">Cancel·lar</button>
+        </div>
+      </form>
+    </div>
+  `;
+
+  modal.classList.remove('hidden');
+  const close = () => modal.classList.add('hidden');
+  document.getElementById('radio-close').onclick = close;
+  document.getElementById('radio-cancel').onclick = close;
+
+  const selTower = document.getElementById('r-tower');
+  const inpCallsign = document.getElementById('r-callsign');
+  const selRole = document.getElementById('r-role');
+  const inpX = document.getElementById('r-utmx');
+  const inpY = document.getElementById('r-utmy');
+
+  selTower.onchange = () => {
+    const t = getTowerByIdFromState(selTower.value);
+    if (!t) return;
+    inpCallsign.value = t.code;
+    selRole.value = 'tower';
+    inpX.value = Math.round(t.utm_x);
+    inpY.value = Math.round(t.utm_y);
+  };
+
+  document.getElementById('r-pick-map').onclick = () => {
+    const currentSnapshot = {
+      sourceMode: 'manual',
+      towerId: '',
+      callsign: inpCallsign.value.trim() || 'UNITAT-RADIO',
+      role: selRole.value === 'tower' ? 'pvi' : selRole.value,
+      azimuth: document.getElementById('r-azimuth').value,
+      bearingRef: document.getElementById('r-ref').value,
+      incidentId: document.getElementById('r-incident').value,
+      notes: document.getElementById('r-notes').value
+    };
+    close();
+    showPickBanner('Fes clic sobre el mapa per fixar la posició de la unitat de ràdio.', () => {
+      openRadioSightingModal(defaultIncidentId, currentSnapshot);
+    });
+    mapEngine.startPointPick((pt) => {
+      hidePickBanner();
+      openRadioSightingModal(defaultIncidentId, {
+        ...currentSnapshot,
+        utmX: pt.utmX,
+        utmY: pt.utmY
+      });
+      showToast(`Posició capturada: ${formatUtm31T(pt.utmX, pt.utmY)}`);
+    });
+  };
+
+  document.getElementById('radio-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const utmX = Number(inpX.value);
+    const utmY = Number(inpY.value);
+    const rawAz = Number(document.getElementById('r-azimuth').value);
+    if (Number.isNaN(utmX) || Number.isNaN(utmY) || Number.isNaN(rawAz) || rawAz < 0 || rawAz >= 360) {
+      showToast('Revisa les coordenades UTM i l’azimut (0–359.9°).');
+      return;
+    }
+
+    const ll = utm31TToLatLon(utmX, utmY);
+    const refMode = document.getElementById('r-ref').value;
+    let magDeg = rawAz;
+    let gridDeg = rawAz;
+    let convDeg = 0;
+
+    if (refMode === 'magnetic') {
+      const conv = magneticToGridAzimuth(rawAz, ll.lat, ll.lon, state.declinationDeg);
+      gridDeg = conv.gridDeg;
+      convDeg = conv.convergenceDeg;
+    } else {
+      const conv = magneticToGridAzimuth(0, ll.lat, ll.lon, state.declinationDeg);
+      convDeg = conv.convergenceDeg;
+      magDeg = ((rawAz - state.declinationDeg + convDeg) % 360 + 360) % 360;
+    }
+
+    const role = selRole.value;
+    const profile = ROLE_PROFILE[role] || ROLE_PROFILE.pvi;
+    const targetIncId = document.getElementById('r-incident').value || null;
+    const noteTxt = document.getElementById('r-notes').value.trim();
+
+    try {
+      await syncService.pushSighting({
+        incident_id: targetIncId,
+        observer_callsign: inpCallsign.value.trim().toUpperCase(),
+        observer_role: role,
+        origin_lat: Number(ll.lat.toFixed(6)),
+        origin_lon: Number(ll.lon.toFixed(6)),
+        origin_utm_x: Number(utmX.toFixed(1)),
+        origin_utm_y: Number(utmY.toFixed(1)),
+        gps_accuracy_m: role === 'tower' ? 1 : 15,
+        azimuth_magnetic_deg: Number(magDeg.toFixed(1)),
+        declination_deg: state.declinationDeg,
+        convergence_deg: Number(convDeg.toFixed(2)),
+        azimuth_grid_deg: Number(gridDeg.toFixed(1)),
+        angular_sigma_deg: profile.angularSigmaDeg,
+        validation_status: 'validada',
+        smoke_cant: { alineacions: noteTxt ? `[Ràdio] ${noteTxt}` : 'Visual introduïda per emissora des de Sala de Control' }
+      });
+
+      if (targetIncId) state.selectedIncidentId = targetIncId;
+      notifyState('radio_sighting_added');
+      close();
+      showToast(`Visual de ${inpCallsign.value.trim().toUpperCase()} (${gridDeg.toFixed(1)}° UTM) registrada.`);
+    } catch (err) {
+      showToast(`Error registrant visual per ràdio: ${err.message}`);
+    }
+  };
+}
+
+/* ============================================================================
+ * 2. FUSIÓ D'INCIDENTS DUPLICATS
+ * ========================================================================== */
+export function openMergeIncidentModal(sourceIncident) {
+  if (!sourceIncident) return;
+  const others = state.incidents.filter((i) => i.id !== sourceIncident.id);
+  if (!others.length) {
+    showToast('Cal tenir com a mínim 2 incidents per poder fusionar-ne un.');
+    return;
+  }
+
+  const modal = getOrCreateModal('merge-incident-modal');
+  const sourceSightings = getIncidentSightings(sourceIncident.id);
+
+  modal.innerHTML = `
+    <div class="card modal-card" style="max-width:460px;">
+      <div class="card-title">
+        <span>Fusionar incident duplicat</span>
+        <button id="merge-close" type="button" class="btn btn-secondary btn-sm">✕</button>
+      </div>
+      <p style="margin:0 0 10px 0;font-size:0.84rem;color:var(--text-muted);">
+        Les <strong>${sourceSightings.length} visuals</strong> de <strong>${sourceIncident.code}</strong> («${sourceIncident.title}») es traslladaran a l'incident destí seleccionat, es recalcularà la triangulació i el duplicat quedarà eliminat amb registre a l'auditoria.
+      </p>
+
+      <label class="field-lbl" style="margin-bottom:12px;">Incident principal (destí)
+        <select id="merge-target-select">
+          ${others
+            .map(
+              (o) => `<option value="${o.id}">${o.code} · ${o.title} (${formatIncidentStatus(o.status)})</option>`
+            )
+            .join('')}
+        </select>
+      </label>
+
+      <div style="display:flex;gap:8px;">
+        <button id="merge-confirm" type="button" class="btn btn-primary" style="flex:1;">Confirmar Fusió</button>
+        <button id="merge-cancel" type="button" class="btn btn-secondary">Cancel·lar</button>
+      </div>
+    </div>
+  `;
+
+  modal.classList.remove('hidden');
+  const close = () => modal.classList.add('hidden');
+  document.getElementById('merge-close').onclick = close;
+  document.getElementById('merge-cancel').onclick = close;
+
+  document.getElementById('merge-confirm').onclick = async () => {
+    const targetId = document.getElementById('merge-target-select').value;
+    if (!targetId) return;
+    try {
+      const res = await syncService.mergeIncidents(sourceIncident.id, targetId);
+      close();
+      showToast(`${res.sourceCode} fusionat dins ${res.targetCode} (${res.movedCount} visuals traslladades).`);
+    } catch (err) {
+      showToast(`Error en fusionar incidents: ${err.message}`);
+    }
+  };
+}
+
+/* ============================================================================
+ * 3. GESTOR DINÀMIC DE TORRES I PUNTS DE GUAITA (+ CSV)
+ * ========================================================================== */
+function parseTowersCsv(csvText) {
+  const lines = csvText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 2) return [];
+
+  const sep = lines[0].includes(';') ? ';' : ',';
+  const headers = lines[0].split(sep).map((h) => h.trim().toLowerCase().replace(/^"|"$/g, ''));
+  const idx = (name) => headers.indexOf(name);
+
+  const parsed = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cols = lines[i].split(sep).map((c) => c.trim().replace(/^"|"$/g, ''));
+    const code = cols[idx('code')] || '';
+    const name = cols[idx('name')] || '';
+    if (!code || !name) continue;
+
+    const sector_id = cols[idx('sector_id')] || 'METRO_NORD';
+    const comarca = cols[idx('comarca')] || 'Vallès Occidental';
+    const elevation_m = Number(cols[idx('elevation_m')] || 0) || 0;
+    const utm_x = idx('utm_x') >= 0 && cols[idx('utm_x')] ? Number(cols[idx('utm_x')]) : null;
+    const utm_y = idx('utm_y') >= 0 && cols[idx('utm_y')] ? Number(cols[idx('utm_y')]) : null;
+    const lat = idx('lat') >= 0 && cols[idx('lat')] ? Number(cols[idx('lat')]) : null;
+    const lon = idx('lon') >= 0 && cols[idx('lon')] ? Number(cols[idx('lon')]) : null;
+
+    if ((utm_x && utm_y) || (lat && lon)) {
+      parsed.push({ code, name, sector_id, comarca, elevation_m, utm_x, utm_y, lat, lon, is_active: true });
+    }
+  }
+  return parsed;
+}
+
+export function openTowersManagerModal(editDraft = null) {
+  const modal = getOrCreateModal('towers-manager-modal');
+  const towers = getAllTowers();
+  const d = editDraft || {
+    id: '',
+    code: '',
+    name: '',
+    sectorId: 'METRO_NORD',
+    comarca: 'Vallès Occidental',
+    utm_x: '',
+    utm_y: '',
+    elevation_m: ''
+  };
+
+  modal.innerHTML = `
+    <div class="card modal-card" style="max-width:760px;max-height:88dvh;overflow-y:auto;">
+      <div class="card-title">
+        <span>Catàleg Dinàmic de Torres i Punts de Guaita (${towers.length})</span>
+        <button id="tm-close" type="button" class="btn btn-secondary btn-sm">✕</button>
+      </div>
+
+      <form id="tm-form" class="sub-card" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
+        <div style="font-size:0.8rem;font-weight:800;color:var(--forest-green);">
+          ${d.id ? `Editant punt fix: ${d.code}` : 'Afegir nou punt fix o torre temporal (Pla Alfa)'}
+        </div>
+        <div class="form-grid-3">
+          <label class="field-lbl">Codi (indicatiu)
+            <input id="tm-code" type="text" required value="${d.code}" placeholder="Ex. T-MOLA" />
+          </label>
+          <label class="field-lbl">Nom del punt
+            <input id="tm-name" type="text" required value="${d.name}" placeholder="Ex. La Mola (Sant Llorenç)" />
+          </label>
+          <label class="field-lbl">Altitud (m)
+            <input id="tm-elev" type="number" value="${d.elevation_m}" placeholder="1104" />
+          </label>
+        </div>
+        <div class="form-grid-4">
+          <label class="field-lbl">Sector
+            <select id="tm-sector">
+              ${SECTORS_CATALOG.map((s) => `<option value="${s.id}" ${d.sectorId === s.id ? 'selected' : ''}>${s.name}</option>`).join('')}
+            </select>
+          </label>
+          <label class="field-lbl">Comarca
+            <select id="tm-comarca">
+              ${getAllComarques().map((c) => `<option value="${c}" ${d.comarca === c ? 'selected' : ''}>${c}</option>`).join('')}
+            </select>
+          </label>
+          <label class="field-lbl">UTM 31T Est (X)
+            <input id="tm-utmx" type="number" step="0.1" required value="${d.utm_x}" placeholder="418050" />
+          </label>
+          <label class="field-lbl">UTM 31T Nord (Y)
+            <input id="tm-utmy" type="number" step="0.1" required value="${d.utm_y}" placeholder="4610200" />
+          </label>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <button type="submit" class="btn btn-forest btn-sm">${d.id ? 'Guardar canvis' : '+ Afegir punt fix'}</button>
+          <button id="tm-pick-map" type="button" class="btn btn-secondary btn-sm">Triar coordenades al mapa</button>
+          ${d.id ? '<button id="tm-reset-form" type="button" class="btn btn-secondary btn-sm">Cancel·lar edició</button>' : ''}
+          <label class="btn btn-secondary btn-sm" style="margin-left:auto;cursor:pointer;">
+            Importar CSV
+            <input id="tm-csv-file" type="file" accept=".csv,text/csv" style="display:none;" />
+          </label>
+          <button id="tm-csv-tpl" type="button" class="btn btn-secondary btn-sm">Plantilla CSV</button>
+        </div>
+      </form>
+
+      <div style="overflow-x:auto;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Codi</th>
+              <th>Nom</th>
+              <th>Sector / Comarca</th>
+              <th>ETRS89 UTM 31T</th>
+              <th>Estat</th>
+              <th>Accions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${towers
+              .map(
+                (t) => `
+                <tr style="${t.is_active === false ? 'opacity:0.55;' : ''}">
+                  <td><strong>${t.code}</strong></td>
+                  <td>${t.name} <span style="color:var(--text-muted);">(${t.elevation_m} m)</span></td>
+                  <td>${t.sectorName}<br><span style="color:var(--text-muted);font-size:0.72rem;">${t.comarca}</span></td>
+                  <td style="font-family:ui-monospace,monospace;font-size:0.74rem;">${Math.round(t.utm_x)} E · ${Math.round(t.utm_y)} N</td>
+                  <td>
+                    <button type="button" class="btn btn-sm ${t.is_active !== false ? 'btn-forest' : 'btn-secondary'}" data-tm-toggle="${t.id}">
+                      ${t.is_active !== false ? 'Activa' : 'Inactiva'}
+                    </button>
+                  </td>
+                  <td style="white-space:nowrap;">
+                    <button type="button" class="btn btn-secondary btn-sm" data-tm-edit="${t.id}">Editar</button>
+                    <button type="button" class="btn btn-danger-outline btn-sm" data-tm-del="${t.id}">Eliminar</button>
+                  </td>
+                </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  modal.classList.remove('hidden');
+  const close = () => modal.classList.add('hidden');
+  document.getElementById('tm-close').onclick = close;
+
+  const resetBtn = document.getElementById('tm-reset-form');
+  if (resetBtn) resetBtn.onclick = () => openTowersManagerModal(null);
+
+  document.getElementById('tm-pick-map').onclick = () => {
+    const snap = {
+      id: d.id,
+      code: document.getElementById('tm-code').value.trim(),
+      name: document.getElementById('tm-name').value.trim(),
+      sectorId: document.getElementById('tm-sector').value,
+      comarca: document.getElementById('tm-comarca').value,
+      elevation_m: document.getElementById('tm-elev').value
+    };
+    close();
+    showPickBanner('Fes clic al mapa per situar la torre o punt de guaita.', () => {
+      openTowersManagerModal(snap);
+    });
+    mapEngine.startPointPick((pt) => {
+      hidePickBanner();
+      openTowersManagerModal({ ...snap, utm_x: pt.utmX, utm_y: pt.utmY });
+      showToast(`Coordenades de torre capturades: ${formatUtm31T(pt.utmX, pt.utmY)}`);
+    });
+  };
+
+  document.getElementById('tm-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const utmX = Number(document.getElementById('tm-utmx').value);
+    const utmY = Number(document.getElementById('tm-utmy').value);
+    if (Number.isNaN(utmX) || Number.isNaN(utmY)) {
+      showToast('Coordenades UTM 31T no vàlides.');
+      return;
+    }
+    const sectorId = document.getElementById('tm-sector').value;
+    try {
+      await syncService.saveTower({
+        id: d.id || undefined,
+        code: document.getElementById('tm-code').value.trim().toUpperCase(),
+        name: document.getElementById('tm-name').value.trim(),
+        sectorId,
+        sectorName: getSectorNameById(sectorId),
+        comarca: document.getElementById('tm-comarca').value,
+        utm_x: utmX,
+        utm_y: utmY,
+        elevation_m: Number(document.getElementById('tm-elev').value || 0) || 0,
+        is_active: true
+      });
+      mapEngine.renderTowers();
+      showToast('Catàleg de torres actualitzat.');
+      openTowersManagerModal(null);
+    } catch (err) {
+      showToast(`Error desant torre: ${err.message}`);
+    }
+  };
+
+  document.getElementById('tm-csv-tpl').onclick = () => {
+    const csv = [
+      'code,name,sector_id,comarca,utm_x,utm_y,elevation_m',
+      'T-MOLA,La Mola (Sant Llorenç),METRO_NORD,Vallès Occidental,418037,4610134,1104',
+      'T-TAGA,Tagamanent,METRO_NORD,Vallès Oriental,441812,4621810,1055'
+    ].join('\n');
+    downloadFile('guaita31t_plantilla_torres.csv', csv, 'text/csv;charset=utf-8');
+  };
+
+  document.getElementById('tm-csv-file').onchange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const rows = parseTowersCsv(text);
+      if (!rows.length) {
+        showToast('El CSV no conté files vàlides (calen code, name i utm_x/utm_y o lat/lon).');
+        return;
+      }
+      const imported = await syncService.importTowersBatch(rows);
+      mapEngine.renderTowers();
+      showToast(`${imported} punts fixos importats correctament.`);
+      openTowersManagerModal(null);
+    } catch (err) {
+      showToast(`Error important CSV: ${err.message}`);
+    }
+  };
+
+  modal.querySelectorAll('[data-tm-toggle]').forEach((btn) => {
+    btn.onclick = async () => {
+      const t = getTowerByIdFromState(btn.dataset.tmToggle);
+      if (!t) return;
+      try {
+        await syncService.saveTower({ ...t, is_active: !(t.is_active !== false) });
+        mapEngine.renderTowers();
+        openTowersManagerModal(null);
+      } catch (err) {
+        showToast(`Error actualitzant estat: ${err.message}`);
+      }
+    };
+  });
+
+  modal.querySelectorAll('[data-tm-edit]').forEach((btn) => {
+    btn.onclick = () => {
+      const t = getTowerByIdFromState(btn.dataset.tmEdit);
+      if (t) openTowersManagerModal(t);
+    };
+  });
+
+  modal.querySelectorAll('[data-tm-del]').forEach((btn) => {
+    btn.onclick = async () => {
+      const t = getTowerByIdFromState(btn.dataset.tmDel);
+      if (!t) return;
+      if (!confirm(`Vols eliminar el punt fix ${t.code} (${t.name})?`)) return;
+      try {
+        await syncService.deleteTower(t.id);
+        mapEngine.renderTowers();
+        showToast(`Punt fix ${t.code} eliminat.`);
+        openTowersManagerModal(null);
+      } catch (err) {
+        showToast(`Error eliminant torre: ${err.message}`);
+      }
+    };
+  });
+}
+
+/* ============================================================================
+ * 4. PANELL DE RESUM OPERATIU I ESTADÍSTIQUES DE CAMPANYA (KPIs)
+ * ========================================================================== */
+function computeCampaignStats(sectorFilter = 'ALL') {
+  const incidents = state.incidents.filter(
+    (i) => sectorFilter === 'ALL' || i.sectorId === sectorFilter
+  );
+  const incIds = new Set(incidents.map((i) => i.id));
+  const sightings = state.sightings.filter(
+    (s) => sectorFilter === 'ALL' || (s.incident_id && incIds.has(s.incident_id))
+  );
+
+  const byStatus = { detectat: 0, en_verificacio: 0, confirmat: 0, falsa_alarma: 0, tancat: 0 };
+  const bySector = {};
+  const byComarca = {};
+  const uncertainties = [];
+  const cutAngles = [];
+  const timesToConfirmMin = [];
+  let officialCount = 0;
+  let prelimCount = 0;
+  let gdopCount = 0;
+
+  for (const inc of incidents) {
+    byStatus[inc.status] = (byStatus[inc.status] || 0) + 1;
+    const secName = getSectorNameById(inc.sectorId);
+    bySector[secName] = (bySector[secName] || 0) + 1;
+    byComarca[inc.comarca || 'Sense comarca'] = (byComarca[inc.comarca || 'Sense comarca'] || 0) + 1;
+
+    const tri = inc.triangulation || {};
+    if (tri.converged) {
+      uncertainties.push(inc.uncertainty_radius_m);
+      cutAngles.push(inc.max_cut_angle_deg);
+      if (tri.isPreliminary) prelimCount++;
+      else officialCount++;
+      if (inc.gdop_warning) gdopCount++;
+
+      // Temps fins a la 2a visual validada (temps real fins a triangulació oficial)
+      const valSights = getIncidentSightings(inc.id)
+        .filter((s) => s.validation_status === 'validada')
+        .sort((a, b) => new Date(a.captured_at) - new Date(b.captured_at));
+      if (valSights.length >= 2) {
+        const diffMin = Math.max(
+          0,
+          (new Date(valSights[1].captured_at) - new Date(valSights[0].captured_at)) / 60000
+        );
+        if (diffMin <= 240) timesToConfirmMin.push(diffMin);
+      }
+    }
+  }
+
+  const unitMap = new Map();
+  for (const s of sightings) {
+    const key = s.observer_callsign || 'DESCONEGUT';
+    if (!unitMap.has(key)) {
+      unitMap.set(key, { callsign: key, role: s.observer_role, total: 0, valid: 0, outliers: 0 });
+    }
+    const u = unitMap.get(key);
+    u.total++;
+    if (s.validation_status === 'validada') u.valid++;
+    if (s.is_outlier) u.outliers++;
+  }
+  const topUnits = Array.from(unitMap.values())
+    .sort((a, b) => b.total - a.total)
+    .slice(0, 10);
+
+  const avg = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null);
+
+  return {
+    totalIncidents: incidents.length,
+    activeIncidents: incidents.filter((i) => !isClosedStatus(i.status)).length,
+    totalSightings: sightings.length,
+    byStatus,
+    bySector,
+    byComarca,
+    officialCount,
+    prelimCount,
+    gdopCount,
+    avgUncertaintyM: avg(uncertainties),
+    avgCutAngleDeg: avg(cutAngles),
+    avgTimeToTriMin: avg(timesToConfirmMin),
+    topUnits
+  };
+}
+
+export function openStatsModal(sectorFilter = 'ALL') {
+  const modal = getOrCreateModal('stats-modal');
+  const st = computeCampaignStats(sectorFilter);
+
+  modal.innerHTML = `
+    <div class="card modal-card" style="max-width:780px;max-height:88dvh;overflow-y:auto;">
+      <div class="card-title">
+        <span>Estadístiques i Resum Operatiu de Campanya</span>
+        <button id="stats-close" type="button" class="btn btn-secondary btn-sm">✕</button>
+      </div>
+
+      <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px;">
+        <select id="stats-sector-filter" style="max-width:240px;">
+          <option value="ALL" ${sectorFilter === 'ALL' ? 'selected' : ''}>Tots els sectors</option>
+          ${SECTORS_CATALOG.map((s) => `<option value="${s.id}" ${sectorFilter === s.id ? 'selected' : ''}>${s.name}</option>`).join('')}
+        </select>
+        <div style="display:flex;gap:6px;">
+          <button id="stats-exp-csv" type="button" class="btn btn-secondary btn-sm">Exportar KPIs CSV</button>
+          <button id="stats-print" type="button" class="btn btn-forest btn-sm">Informe de Campanya</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <span>Incidents totals</span>
+          <strong>${st.totalIncidents}</strong>
+          <small>${st.activeIncidents} actius · ${st.byStatus.tancat} tancats</small>
+        </div>
+        <div class="kpi-card">
+          <span>Confirmats / Falses alarmes</span>
+          <strong>${st.byStatus.confirmat} / ${st.byStatus.falsa_alarma}</strong>
+          <small>${st.byStatus.en_verificacio} en verificació</small>
+        </div>
+        <div class="kpi-card">
+          <span>Precisió mitjana (95%)</span>
+          <strong>${st.avgUncertaintyM != null ? `±${Math.round(st.avgUncertaintyM)} m` : '—'}</strong>
+          <small>Tall mitjà: ${st.avgCutAngleDeg != null ? `${st.avgCutAngleDeg.toFixed(1)}°` : '—'}</small>
+        </div>
+        <div class="kpi-card">
+          <span>Temps mitjà creuament</span>
+          <strong>${st.avgTimeToTriMin != null ? `${st.avgTimeToTriMin.toFixed(1)} min` : '—'}</strong>
+          <small>${st.officialCount} oficials · ${st.prelimCount} prelim.</small>
+        </div>
+      </div>
+
+      <div class="form-grid" style="margin-top:12px;">
+        <div class="sub-card">
+          <div class="card-title" style="font-size:0.84rem;">Incidents per Sector</div>
+          <table class="data-table">
+            <thead><tr><th>Sector</th><th>Total</th></tr></thead>
+            <tbody>
+              ${
+                Object.entries(st.bySector).length
+                  ? Object.entries(st.bySector).map(([k, v]) => `<tr><td>${k}</td><td><strong>${v}</strong></td></tr>`).join('')
+                  : '<tr><td colspan="2">Sense dades</td></tr>'
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <div class="sub-card">
+          <div class="card-title" style="font-size:0.84rem;">Incidents per Comarca</div>
+          <table class="data-table">
+            <thead><tr><th>Comarca</th><th>Total</th></tr></thead>
+            <tbody>
+              ${
+                Object.entries(st.byComarca).length
+                  ? Object.entries(st.byComarca).map(([k, v]) => `<tr><td>${k}</td><td><strong>${v}</strong></td></tr>`).join('')
+                  : '<tr><td colspan="2">Sense dades</td></tr>'
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="sub-card" style="margin-top:12px;">
+        <div class="card-title" style="font-size:0.84rem;">Rànquing d'activitat de Torres i Unitats (Visuals totals: ${st.totalSightings})</div>
+        <table class="data-table">
+          <thead><tr><th>Indicatiu</th><th>Perfil</th><th>Visuals</th><th>Validades</th><th>Outliers</th></tr></thead>
+          <tbody>
+            ${
+              st.topUnits.length
+                ? st.topUnits
+                    .map(
+                      (u) => `<tr>
+                        <td><strong>${u.callsign}</strong></td>
+                        <td>${ROLE_PROFILE[u.role]?.label || u.role}</td>
+                        <td>${u.total}</td>
+                        <td>${u.valid}</td>
+                        <td>${u.outliers}</td>
+                      </tr>`
+                    )
+                    .join('')
+                : '<tr><td colspan="5">Sense visuals registrades encara.</td></tr>'
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  modal.classList.remove('hidden');
+  document.getElementById('stats-close').onclick = () => modal.classList.add('hidden');
+  document.getElementById('stats-sector-filter').onchange = (e) => openStatsModal(e.target.value);
+
+  document.getElementById('stats-exp-csv').onclick = () => {
+    const lines = [
+      'metrica,valor',
+      `incidents_totals,${st.totalIncidents}`,
+      `incidents_actius,${st.activeIncidents}`,
+      `confirmats,${st.byStatus.confirmat}`,
+      `falses_alarmes,${st.byStatus.falsa_alarma}`,
+      `tancats,${st.byStatus.tancat}`,
+      `triangulacions_oficials,${st.officialCount}`,
+      `triangulacions_preliminars,${st.prelimCount}`,
+      `incertesa_mitjana_m,${st.avgUncertaintyM != null ? Math.round(st.avgUncertaintyM) : ''}`,
+      `angle_tall_mitja_deg,${st.avgCutAngleDeg != null ? st.avgCutAngleDeg.toFixed(1) : ''}`,
+      `temps_mitja_creuament_min,${st.avgTimeToTriMin != null ? st.avgTimeToTriMin.toFixed(1) : ''}`,
+      `visuals_totals,${st.totalSightings}`
+    ];
+    downloadFile(`guaita31t_estadistiques_${sectorFilter.toLowerCase()}.csv`, lines.join('\n'), 'text/csv;charset=utf-8');
+    showToast('Estadístiques exportades en CSV.');
+  };
+
+  document.getElementById('stats-print').onclick = () => {
+    const win = window.open('', '_blank', 'width=900,height=700');
+    if (!win) return;
+    win.document.write(`<!DOCTYPE html>
+    <html lang="ca"><head><meta charset="utf-8"><title>Memòria Estadística de Campanya — Guaita31T</title>
+    <style>
+      body { font-family: system-ui, sans-serif; color: #0F172A; margin: 28px; }
+      h1 { color: #C8102E; border-bottom: 2px solid #C8102E; padding-bottom: 6px; }
+      .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0; }
+      .box { border: 1px solid #CBD5E1; background: #F8FAFC; padding: 10px; border-radius: 6px; }
+      .box strong { display: block; font-size: 20px; margin-top: 4px; }
+      table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+      th, td { border: 1px solid #CBD5E1; padding: 7px; text-align: left; }
+      th { background: #1B4332; color: #FFF; }
+      .footer { margin-top: 24px; font-size: 11px; color: #475569; border-top: 1px solid #CBD5E1; padding-top: 8px; }
+    </style></head><body>
+      <h1>Guaita31T · Resum Operatiu de Campanya (${sectorFilter === 'ALL' ? 'Tots els sectors' : getSectorNameById(sectorFilter)})</h1>
+      <div class="grid">
+        <div class="box">Incidents totals<strong>${st.totalIncidents}</strong></div>
+        <div class="box">Confirmats / Falses<strong>${st.byStatus.confirmat} / ${st.byStatus.falsa_alarma}</strong></div>
+        <div class="box">Precisió mitjana<strong>${st.avgUncertaintyM != null ? `±${Math.round(st.avgUncertaintyM)} m` : '—'}</strong></div>
+        <div class="box">Temps creuament<strong>${st.avgTimeToTriMin != null ? `${st.avgTimeToTriMin.toFixed(1)} min` : '—'}</strong></div>
+      </div>
+      <h3>Activitat de Torres i Unitats</h3>
+      <table>
+        <thead><tr><th>Indicatiu</th><th>Perfil</th><th>Visuals</th><th>Validades</th><th>Outliers</th></tr></thead>
+        <tbody>
+          ${st.topUnits.map((u) => `<tr><td>${u.callsign}</td><td>${ROLE_PROFILE[u.role]?.label || u.role}</td><td>${u.total}</td><td>${u.valid}</td><td>${u.outliers}</td></tr>`).join('')}
+        </tbody>
+      </table>
+      <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v2.9.0 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
+      <script>window.print();</script>
+    </body></html>`);
+    win.document.close();
+  };
+}
+
+/* ============================================================================
+ * 5. CONTROL DE PERSONAL / AGENTS SENSE SQL (public.profiles)
+ * ========================================================================== */
+export async function openStaffManagerModal() {
+  const modal = getOrCreateModal('staff-manager-modal');
+  modal.innerHTML = `
+    <div class="card modal-card" style="max-width:760px;">
+      <div class="card-title">
+        <span>Gestió de Personal i Accessos (sense SQL)</span>
+        <button id="sm-close" type="button" class="btn btn-secondary btn-sm">✕</button>
+      </div>
+      <p style="font-size:0.84rem;color:var(--text-muted);">Carregant usuaris operatius...</p>
+    </div>`;
+  modal.classList.remove('hidden');
+  document.getElementById('sm-close').onclick = () => modal.classList.add('hidden');
+
+  let profiles = [];
+  try {
+    profiles = await syncService.loadProfiles();
+  } catch (err) {
+    showToast(`No s'han pogut carregar els perfils: ${err.message}`);
+    return;
+  }
+
+  const renderStaff = () => {
+    modal.innerHTML = `
+      <div class="card modal-card" style="max-width:780px;max-height:88dvh;overflow-y:auto;">
+        <div class="card-title">
+          <span>Gestió de Personal i Accessos (${profiles.length} comptes)</span>
+          <button id="sm-close" type="button" class="btn btn-secondary btn-sm">✕</button>
+        </div>
+
+        <p style="margin:0 0 12px 0;font-size:0.8rem;color:var(--text-muted);">
+          Modifica l'indicatiu, el rol o el sector assignat, o activa/desactiva immediatament l'accés d'un agent sense tocar SQL.
+          Per donar d'alta un correu i contrasenya nous, crea l'usuari a Supabase → Authentication → Users.
+        </p>
+
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          ${
+            profiles.length
+              ? profiles
+                  .map(
+                    (p) => `
+                  <div class="staff-row ${p.is_active ? '' : 'is-inactive'}" data-staff-id="${p.id}">
+                    <input type="text" class="sm-callsign" value="${p.callsign}" aria-label="Indicatiu" />
+                    <select class="sm-role" aria-label="Rol">
+                      <option value="coord" ${p.role === 'coord' ? 'selected' : ''}>Coordinació</option>
+                      <option value="pvi" ${p.role === 'pvi' ? 'selected' : ''}>Vigilant / Agent</option>
+                      <option value="tower" ${p.role === 'tower' ? 'selected' : ''}>Torre / Guaita</option>
+                      <option value="park_ranger" ${p.role === 'park_ranger' ? 'selected' : ''}>Guarda de Parc</option>
+                    </select>
+                    <select class="sm-sector" aria-label="Sector">
+                      ${SECTORS_CATALOG.map((s) => `<option value="${s.id}" ${p.sector_id === s.id ? 'selected' : ''}>${s.name}</option>`).join('')}
+                    </select>
+                    <label class="overlay-chip" style="justify-content:center;">
+                      <input type="checkbox" class="sm-active" ${p.is_active ? 'checked' : ''} />
+                      ${p.is_active ? 'Actiu' : 'Bloquejat'}
+                    </label>
+                    <button type="button" class="btn btn-forest btn-sm sm-save">Guardar</button>
+                  </div>`
+                  )
+                  .join('')
+              : '<p style="font-size:0.84rem;color:var(--text-muted);">No hi ha perfils registrats encara a public.profiles.</p>'
+          }
+        </div>
+      </div>
+    `;
+
+    document.getElementById('sm-close').onclick = () => modal.classList.add('hidden');
+
+    modal.querySelectorAll('.staff-row').forEach((row) => {
+      const id = row.dataset.staffId;
+      const saveBtn = row.querySelector('.sm-save');
+      saveBtn.onclick = async () => {
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Desant...';
+        try {
+          const updated = await syncService.updateProfile({
+            id,
+            callsign: row.querySelector('.sm-callsign').value.trim().toUpperCase(),
+            role: row.querySelector('.sm-role').value,
+            sector_id: row.querySelector('.sm-sector').value,
+            is_active: row.querySelector('.sm-active').checked
+          });
+          profiles = profiles.map((x) => (x.id === updated.id ? updated : x));
+          showToast(`Perfil ${updated.callsign} actualitzat (${updated.is_active ? 'Actiu' : 'Desactivat'}).`);
+          renderStaff();
+        } catch (err) {
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Guardar';
+          showToast(`Error desant perfil: ${err.message}`);
+        }
+      };
+    });
+  };
+
+  renderStaff();
+}
