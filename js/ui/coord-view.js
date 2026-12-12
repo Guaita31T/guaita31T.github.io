@@ -1,9 +1,10 @@
 /**
- * @fileoverview Interfície de Sala de Control / Coordinació: filtratge territorial,
- * validació/ponderació/descart de visuals, agrupació d'entrades, gestió d'estats i exportació.
+ * @fileoverview Interfície de Sala de Control / Coordinació v2.5.0:
+ * filtratge territorial, safata intel·ligent amb associació suggerida i descart individual/massiu,
+ * suggeriment de torres per ràdio, exportació KML/GeoJSON/CSV/JSON/Informe i auditoria forense.
  * @project Guaita31T
  * @module ui/coord-view
- * @version 2.4.0
+ * @version 2.5.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -16,8 +17,14 @@ import {
   getUnassignedSightings,
   notifyState
 } from '../core/state.js';
-import { formatUtm31T, utmDistanceAndBearing, ROLE_PROFILE } from '../core/geo-math.js';
-import { SECTORS_CATALOG, getAllComarques } from '../data/towers-catalog.js';
+import {
+  formatUtm31T,
+  utmDistanceAndBearing,
+  suggestConfirmationTowers,
+  suggestIncidentMatchForSighting,
+  ROLE_PROFILE
+} from '../core/geo-math.js';
+import { SECTORS_CATALOG, TOWERS_CATALOG, getAllComarques } from '../data/towers-catalog.js';
 import { syncService } from '../services/sync-service.js';
 import { authService } from '../services/auth-service.js';
 import { openAuthModal } from './auth-modal.js';
@@ -27,6 +34,8 @@ import {
   buildMapLinks,
   exportIncidentJson,
   exportIncidentCsv,
+  exportIncidentKml,
+  exportIncidentGeoJson,
   openPrintableReport
 } from '../services/export-service.js';
 import { mapEngine } from '../map/map-engine.js';
@@ -34,6 +43,45 @@ import { showToast } from '../app.js';
 
 let initialized = false;
 let lastRenderedIncidentId = null;
+
+function formatAuditEntry(entry) {
+  const time = new Date(entry.created_at).toLocaleString('ca-ES', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  });
+  const d = entry.payload_diff || {};
+  let summary = entry.action;
+
+  if (entry.action === 'INCIDENT_CREATED') {
+    summary = `Incident creat (${d.code || ''}, estat: ${d.status || 'detectat'})`;
+  } else if (entry.action === 'INCIDENT_UPDATED') {
+    const parts = [];
+    if (d.status_from !== d.status_to) parts.push(`estat ${d.status_from} → ${d.status_to}`);
+    if (d.unit_from !== d.unit_to) parts.push(`unitat "${d.unit_to || 'cap'}"`);
+    summary = `Incident actualitzat: ${parts.join(', ') || 'dades modificades'}`;
+  } else if (entry.action === 'SIGHTING_MODERATED') {
+    const parts = [];
+    if (d.validation_from !== d.validation_to) parts.push(`validació ${d.validation_from} → ${d.validation_to}`);
+    if (d.weight_from !== d.weight_to && d.weight_to != null) parts.push(`pes ×${d.weight_to}`);
+    if (d.incident_from !== d.incident_to) parts.push(d.incident_to ? 'agrupada a incident' : 'desassignada');
+    if (d.force_include) parts.push('inclusió forçada');
+    summary = `Visual moderada${d.callsign ? ` (${d.callsign})` : ''}: ${parts.join(', ') || 'actualitzada'}`;
+  } else if (entry.action === 'SIGHTING_RECEIVED') {
+    summary = `Visual rebuda (${d.callsign || 'Unitat'} · ${d.azimuth_grid_deg ?? '—'}°)`;
+  }
+
+  return `
+    <div class="audit-row">
+      <div class="audit-row-head">
+        <strong>${entry.actor_callsign || 'Sistema'}</strong>
+        <span>${time}</span>
+      </div>
+      <div class="audit-row-desc">${summary}</div>
+    </div>`;
+}
 
 function buildShell(container) {
   const isSim = syncService.mode === 'simulator';
@@ -58,10 +106,13 @@ function buildShell(container) {
           <div id="coord-incident-list" style="display:flex;flex-direction:column;gap:8px;"></div>
         </div>
 
-        <div class="card">
+        <div class="card" id="coord-inbox-card">
           <div class="card-title">
             <span>Visuals pendents d'agrupar</span>
-            <span id="unassigned-count" class="pill pill-warn">0</span>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span id="unassigned-count" class="pill pill-warn">0</span>
+              <button id="btn-clear-inbox" class="btn btn-danger-outline btn-sm hidden" title="Descartar totes les visuals pendents">Buidar safata</button>
+            </div>
           </div>
           <div id="coord-unassigned-list" style="display:flex;flex-direction:column;gap:6px;"></div>
         </div>
@@ -124,6 +175,23 @@ function buildShell(container) {
     }
   };
 
+  document.getElementById('btn-clear-inbox').onclick = async () => {
+    const count = getUnassignedSightings().length;
+    if (!count) return;
+    const ok = confirm(
+      `Vols descartar totes les ${count} visuals pendents de la safata?
+
+Quedaran arxivades per auditoria i desapareixeran d'aquesta llista.`
+    );
+    if (!ok) return;
+    try {
+      const removed = await syncService.discardAllUnassignedSightings();
+      showToast(`${removed} visuals descartades i arxivades.`);
+    } catch (err) {
+      showToast(`Error en buidar la safata: ${err.message}`);
+    }
+  };
+
   const btnDemo = document.getElementById('btn-load-demo');
   if (btnDemo) {
     btnDemo.onclick = async () => {
@@ -140,9 +208,6 @@ function buildShell(container) {
       showToast('Confirmació de 2 torres injectada: pas automàtic a Triangulació Oficial.');
     };
   }
-
-  const btnAuth = document.getElementById('btn-open-auth');
-  if (btnAuth) btnAuth.onclick = () => openAuthModal('coord');
 
   container.querySelectorAll('[data-layer]').forEach((btn) => {
     btn.onclick = () => mapEngine.setBaseLayer(btn.dataset.layer);
@@ -171,7 +236,7 @@ export function renderCoordView() {
           <p style="font-size:0.88rem;color:var(--text-muted);margin:0 0 14px 0;">
             Només els comptes amb rol <strong>coord</strong> (Sala de Control / CECAT) poden accedir a aquest tauler.
           </p>
-          <button id="coord-login-gate" class="btn btn-primary">Iniciar sessió professional</button>
+          <button id="coord-login-gate" class="btn btn-primary">Accés Coordinació</button>
         </div>
       </div>`;
     const btn = document.getElementById('coord-login-gate');
@@ -186,6 +251,7 @@ export function renderCoordView() {
     state.selectedIncidentId = incidents[0]?.id || null;
   }
 
+  // 1. Llista d'incidents
   const listEl = document.getElementById('coord-incident-list');
   listEl.innerHTML = incidents.length
     ? incidents
@@ -218,28 +284,68 @@ export function renderCoordView() {
     };
   });
 
+  // 2. Safata de visuals pendents d'agrupar (amb associació suggerida i descart individual/massiu)
   const unassigned = getUnassignedSightings();
   document.getElementById('unassigned-count').textContent = String(unassigned.length);
+
+  const btnClearInbox = document.getElementById('btn-clear-inbox');
+  if (btnClearInbox) btnClearInbox.classList.toggle('hidden', unassigned.length === 0);
+
+  const inboxCard = document.getElementById('coord-inbox-card');
+  if (inboxCard) {
+    const isFreshAlert = Date.now() - state.lastIncomingSightingTs < 3500;
+    inboxCard.classList.toggle('inbox-flash', isFreshAlert);
+  }
+
   const unEl = document.getElementById('coord-unassigned-list');
   unEl.innerHTML = unassigned.length
     ? unassigned
-        .map(
-          (s) => `
+        .map((s) => {
+          const match = suggestIncidentMatchForSighting(s, state.incidents);
+          const matchHtml = match
+            ? `<div class="match-box">
+                 <span>Coincideix amb <strong>${match.incidentCode}</strong> · desv. ${match.angularDiffDeg}° (${match.perpDistM} m)</span>
+                 <button class="btn btn-forest btn-sm" data-assign-target="${match.incidentId}" data-sight-id="${s.id}">
+                   Agrupar a ${match.incidentCode}
+                 </button>
+               </div>`
+            : '';
+
+          return `
           <div class="sighting-card pending">
-            <div><strong>${s.observer_callsign}</strong> · ${s.azimuth_grid_deg.toFixed(1)}° UTM</div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+              <strong>${s.observer_callsign}</strong>
+              <span style="font-weight:800;">${s.azimuth_grid_deg.toFixed(1)}° UTM</span>
+            </div>
             <div style="font-size:0.74rem;color:var(--text-muted);">${s.smoke_cant?.alineacions || 'Sense observacions'}</div>
+            ${matchHtml}
             <div style="display:flex;gap:5px;flex-wrap:wrap;">
               <button class="btn btn-forest btn-sm" style="flex:1;" data-assign-sight="${s.id}" ${!state.selectedIncidentId ? 'disabled' : ''}>
                 Agrupar a l'actiu
               </button>
               <button class="btn btn-primary btn-sm" data-new-inc-from-sight="${s.id}" title="Crear un nou incident a partir d'aquesta visual">
-                + Nou incident
+                + Nou
+              </button>
+              <button class="btn btn-danger-outline btn-sm" data-discard-unassigned="${s.id}" title="Descartar aquesta visual">
+                Descartar
               </button>
             </div>
-          </div>`
-        )
+          </div>`;
+        })
         .join('')
     : '<span style="font-size:0.78rem;color:var(--text-muted);">Cap visual pendent d’agrupació.</span>';
+
+  unEl.querySelectorAll('[data-assign-target]').forEach((btn) => {
+    btn.onclick = async () => {
+      const s = state.sightings.find((x) => x.id === btn.dataset.sightId);
+      const targetId = btn.dataset.assignTarget;
+      if (!s || !targetId) return;
+      await syncService.applySightingLocal({ ...s, incident_id: targetId });
+      state.selectedIncidentId = targetId;
+      notifyState('sighting_auto_matched');
+      showToast(`Visual ${s.observer_callsign} agrupada a l'incident suggerit.`);
+    };
+  });
 
   unEl.querySelectorAll('[data-assign-sight]').forEach((btn) => {
     btn.onclick = async () => {
@@ -275,6 +381,20 @@ export function renderCoordView() {
     };
   });
 
+  unEl.querySelectorAll('[data-discard-unassigned]').forEach((btn) => {
+    btn.onclick = async () => {
+      const s = state.sightings.find((x) => x.id === btn.dataset.discardUnassigned);
+      if (!s) return;
+      try {
+        await syncService.discardSighting(s.id);
+        showToast(`Visual ${s.observer_callsign} descartada i arxivada.`);
+      } catch (err) {
+        showToast(`Error en descartar la visual: ${err.message}`);
+      }
+    };
+  });
+
+  // 3. Panell de detall i mapa
   const selected = state.incidents.find((i) => i.id === state.selectedIncidentId) || null;
   const sightings = selected ? getIncidentSightings(selected.id) : [];
   const shouldFit = selected && selected.id !== lastRenderedIncidentId;
@@ -293,18 +413,34 @@ function renderDetailPanel(inc, sightings) {
 
   const tri = inc.triangulation || {};
   const links = buildMapLinks(inc.calc_lat, inc.calc_lon, inc.calc_utm_x, inc.calc_utm_y);
+  const radioSuggest = suggestConfirmationTowers(inc, TOWERS_CATALOG, sightings, 2);
 
   const alertsHtml = [
     tri.isPreliminary
-      ? `<div class="banner-alert banner-prelim">⚠️ TRIANGULACIÓ PRELIMINAR (NO CONFIRMADA): calculada només amb avisos ciutadans. En entrar una visual professional o validar-les, passarà a Oficial.</div>`
+      ? `<div class="banner-alert banner-prelim">TRIANGULACIÓ PRELIMINAR (NO CONFIRMADA): calculada només amb avisos ciutadans. En entrar una visual professional o validar-les, passarà a Oficial.</div>`
       : '',
     inc.gdop_warning
-      ? `<div class="banner-alert banner-gdop">⚠️ GEOMETRIA DESFAVORABLE (GDOP): angle de tall ${inc.max_cut_angle_deg.toFixed(1)}° (&lt; 15°). Demana una visual creuada.</div>`
+      ? `<div class="banner-alert banner-gdop">GEOMETRIA DESFAVORABLE (GDOP): angle de tall ${inc.max_cut_angle_deg.toFixed(1)}° (&lt; 15°). Demana una visual creuada.</div>`
       : '',
     tri.mode === 'official_divergent'
-      ? `<div class="banner-alert banner-gdop">⚠️ VISUALS DIVERGENTS: els raigs no es creuen davant dels observadors.</div>`
+      ? `<div class="banner-alert banner-gdop">VISUALS DIVERGENTS: els raigs no es creuen davant dels observadors.</div>`
       : ''
   ].join('');
+
+  const radioSuggestHtml = radioSuggest.towers.length
+    ? `<div class="radio-suggest-box">
+         <div class="radio-suggest-title">
+           Demana confirmació per ràdio ${radioSuggest.isEstimated ? '(estimació sobre visual única)' : ''}
+         </div>
+         ${radioSuggest.towers
+           .map(
+             (t) => `<div class="radio-suggest-item">
+               <strong>${t.code}</strong> (${t.name}) · Rumb <strong>${t.bearingDeg}° UTM</strong> · ${t.distanceKm} km · tall ~${t.bestCutAngleDeg}°
+             </div>`
+           )
+           .join('')}
+       </div>`
+    : '';
 
   const distRows = tri.converged
     ? sightings
@@ -344,6 +480,8 @@ function renderDetailPanel(inc, sightings) {
           : ''
       }
 
+      ${radioSuggestHtml}
+
       <div class="form-grid" style="margin-top:8px;">
         <label class="field-lbl">Estat incident
           <select id="inc-status">
@@ -353,7 +491,7 @@ function renderDetailPanel(inc, sightings) {
           </select>
         </label>
         <label class="field-lbl">Unitat confirmació
-          <input id="inc-unit" type="text" value="${inc.assigned_unit || ''}" placeholder="Ex. PVI-MN-04" />
+          <input id="inc-unit" type="text" value="${inc.assigned_unit || ''}" placeholder="Ex. AG-MN-01" />
         </label>
       </div>
 
@@ -361,6 +499,8 @@ function renderDetailPanel(inc, sightings) {
         <button id="exp-radio" class="btn btn-primary btn-sm">Copiar Ràdio/WA</button>
         ${tri.converged ? `<a class="btn btn-forest btn-sm" href="${links.icgcVissir}" target="_blank" rel="noopener">ICGC</a>` : ''}
         ${tri.converged ? `<a class="btn btn-secondary btn-sm" href="${links.googleMaps}" target="_blank" rel="noopener">Maps</a>` : ''}
+        <button id="exp-kml" class="btn btn-secondary btn-sm" title="Obrir a Google Earth o QGIS">KML</button>
+        <button id="exp-geojson" class="btn btn-secondary btn-sm" title="Importar a QGIS / SIG">GeoJSON</button>
         <button id="exp-csv" class="btn btn-secondary btn-sm">CSV</button>
         <button id="exp-json" class="btn btn-secondary btn-sm">JSON</button>
         <button id="exp-print" class="btn btn-secondary btn-sm">Informe</button>
@@ -386,6 +526,13 @@ function renderDetailPanel(inc, sightings) {
         ${sightings.map((s) => renderSightingCard(s)).join('')}
       </div>
     </div>
+
+    <div class="card">
+      <details id="inc-audit-details" class="audit-details">
+        <summary>Historial d'auditoria (traçabilitat oficial)</summary>
+        <div id="inc-audit-body" class="audit-list">Prem per carregar el registre...</div>
+      </details>
+    </div>
   `;
 
   document.getElementById('inc-status').onchange = (e) =>
@@ -398,6 +545,8 @@ function renderDetailPanel(inc, sightings) {
     await navigator.clipboard?.writeText(txt).catch(() => {});
     showToast('Fitxa estructurada copiada al porta-retalls.');
   };
+  document.getElementById('exp-kml').onclick = () => exportIncidentKml(inc, sightings);
+  document.getElementById('exp-geojson').onclick = () => exportIncidentGeoJson(inc, sightings);
   document.getElementById('exp-csv').onclick = () => exportIncidentCsv(inc, sightings);
   document.getElementById('exp-json').onclick = () => exportIncidentJson(inc, sightings);
   document.getElementById('exp-print').onclick = () => openPrintableReport(inc, sightings);
@@ -406,15 +555,31 @@ function renderDetailPanel(inc, sightings) {
   if (delBtn) {
     delBtn.onclick = async () => {
       const ok = confirm(
-        `Vols eliminar definitivament l'incident ${inc.code} ("${inc.title}")?\n\nLes visuals associades passaran a la safata de pendents d'agrupar.`
+        `Vols eliminar definitivament l'incident ${inc.code} ("${inc.title}")?
+
+Les visuals associades quedaran arxivades com a descartades (no tornaran a la safata pendent).`
       );
       if (!ok) return;
       try {
         await syncService.deleteIncident(inc.id);
-        showToast(`Incident ${inc.code} eliminat.`);
+        showToast(`Incident ${inc.code} eliminat i visuals arxivades.`);
       } catch (err) {
         showToast(`No s'ha pogut eliminar l'incident: ${err.message}`);
       }
+    };
+  }
+
+  const auditDetails = document.getElementById('inc-audit-details');
+  if (auditDetails) {
+    auditDetails.ontoggle = async () => {
+      if (!auditDetails.open) return;
+      const body = document.getElementById('inc-audit-body');
+      if (!body) return;
+      body.textContent = 'Carregant historial...';
+      const rows = await syncService.getIncidentAuditLog(inc.id);
+      body.innerHTML = rows.length
+        ? rows.map(formatAuditEntry).join('')
+        : '<span style="font-size:0.78rem;color:var(--text-muted);">Encara no hi ha moviments registrats en aquest incident.</span>';
     };
   }
 

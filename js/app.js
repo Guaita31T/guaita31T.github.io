@@ -1,9 +1,9 @@
 /**
  * @fileoverview Orquestrador principal de la PWA Guaita31T: registre Service Worker,
- * accés diferenciat Coordinació vs Vigilant / Agent, Mode Dia/Nit i sincronització offline.
+ * accés diferenciat Coordinació vs Vigilant / Agent, Mode Dia/Nit, avís acústic i offline.
  * @project Guaita31T
  * @module app
- * @version 2.3.0
+ * @version 2.5.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -14,6 +14,7 @@ import { state, subscribeState } from './core/state.js';
 import { offlineStorage } from './services/storage-offline.js';
 import { syncService } from './services/sync-service.js';
 import { authService } from './services/auth-service.js';
+import { audioAlert } from './services/audio-alert.js';
 import { loadDibaDemoScenarios } from './services/simulator.js';
 import { openAuthModal } from './ui/auth-modal.js';
 import { renderCoordView } from './ui/coord-view.js';
@@ -36,6 +37,14 @@ function applyTheme(theme) {
   const btn = document.getElementById('theme-toggle');
   if (btn) btn.textContent = theme === 'day' ? 'Mode Nit' : 'Mode Dia';
   offlineStorage.saveMeta('theme', theme);
+}
+
+function refreshSoundButton() {
+  const btn = document.getElementById('sound-toggle');
+  if (!btn) return;
+  const showForCoord = state.role === 'coord';
+  btn.classList.toggle('hidden', !showForCoord);
+  btn.textContent = state.soundAlertsEnabled ? 'So ON' : 'Silenci';
 }
 
 function updateNetworkIndicators() {
@@ -122,6 +131,7 @@ function renderActiveView() {
   updateNetworkIndicators();
   refreshAuthButtons();
   syncRoleNavigation();
+  refreshSoundButton();
   if (state.role === 'coord') renderCoordView();
   if (state.role === 'field') renderFieldView();
   if (state.role === 'citizen') renderCitizenView();
@@ -142,6 +152,12 @@ async function bootstrap() {
 
   document.getElementById('theme-toggle').onclick = () => {
     applyTheme(state.theme === 'day' ? 'night' : 'day');
+  };
+
+  document.getElementById('sound-toggle').onclick = async () => {
+    await audioAlert.setEnabled(!state.soundAlertsEnabled);
+    refreshSoundButton();
+    showToast(state.soundAlertsEnabled ? 'Avís acústic activat.' : 'Avís acústic silenciat.');
   };
 
   window.addEventListener('online', async () => {
@@ -165,6 +181,7 @@ async function bootstrap() {
   });
 
   await syncService.bootstrap();
+  await audioAlert.loadPreference();
   applyTheme(state.theme);
 
   if (syncService.mode === 'simulator' && state.incidents.length === 0) {
@@ -174,7 +191,6 @@ async function bootstrap() {
   state.role = authService.getDefaultView(syncService.mode);
   renderActiveView();
 
-  // Enllaços directes per portal: ?acc=coord o ?acc=agent (compatible amb ?staff=1)
   const params = new URLSearchParams(window.location.search);
   const acc = params.get('acc');
   if (syncService.mode === 'supabase' && !authService.isAuthenticatedStaff()) {

@@ -1,4 +1,4 @@
-# 🔥 Guaita31T (v2.4.0)
+# Guaita31T (v2.5.0)
 
 **Aplicació Web Progressiva (PWA) per a la triangulació col·laborativa en temps real de columnes de fum i detecció primerenca d'incendis forestals en coordenades oficials ETRS89 UTM Fus 31T.**
 
@@ -6,52 +6,32 @@ Dissenyada específicament per al protocol operatiu del **Programa de Vigilànci
 
 ---
 
-## 🚀 Funcionalitats principals
+## Funcionalitats principals (v2.5.0)
 
-### 1. Control d'Accés per Rols (RBAC UI + Seguretat RLS)
-En mode producció (Supabase), l'aplicació adapta automàticament les vistes permeses segons la sessió iniciada:
-* **Sense sessió (Ciutadà):** Obre directament el flux ciutadà en 3 passos + avís del **112**. Les pestanyes de Coordinació i Vigilant / Agent queden ocultes i el rol `anon` no té permís de lectura sobre cap incident ni foto.
-* **Vigilant / Professional (`tower`, `pvi`, `park_ranger`):** En iniciar sessió via **Accés Staff** (o amb `/?staff=1`), accedeix exclusivament a la vista de camp amb el seu indicatiu oficial bloquejat des de `public.profiles`.
-* **Coordinació / Sala de Control (`coord`):** Accés complet al tauler cartogràfic, validació/descart/reponderació de visuals, agrupació d'entrades, gestió d'estats i exportació (Ràdio/WhatsApp, ICGC, Maps, CSV, JSON, informe imprimible).
-* **Tancament de sessió segur:** En sortir, s'esborren automàticament les dades operatives en memòria i a IndexedDB, i es tanca el canal Realtime.
+### 1. Control d'Accés Diferenciat per Rols (RBAC UI + Seguretat RLS)
+* **Sense sessió (Ciutadà):** Interfície institucional neta en 3 passos sense emojis, accés directe `tel:112`, càmera HUD i control anti-spam en client i servidor (60 s per dispositiu).
+* **Vigilant / Agent (`pvi`, `tower`, `park_ranger`):** Accés individual via **Accés Agent** (`?acc=agent`), indicatiu oficial bloquejat des de `public.profiles`, captura per càmera HUD 3D, protocol tàctil **Cant de Columna** i enviament directe a la safata de Sala de Control.
+* **Coordinació / Sala de Control (`coord`):** Accés exclusiu via **Accés Coordinació** (`?acc=coord`) directament al tauler operatiu.
 
-### 2. Nucli Geodèsic i Triangulació Ponderada (`js/core/geo-math.js`)
-* **Projecció nativa exacta (offline):** WGS84/ETRS89 ↔ **UTM 31T (EPSG:25831)** mitjançant sèrie de Krüger de 4t ordre (precisió < 1 mm).
-* **Correcció automàtica d'azimut:** Aplica en segon pla la declinació magnètica local (`+1,9°`) i la convergència de meridians del Fus 31T.
-* **Algoritme IRLS (Mínims Quadrats Ponderats Iteratius):** Pondera cada visual per rol, precisió GPS, antiguitat temporal i variància lateral física.
-* **Control geomètric:** El·lipse d'error al 95%, alerta **GDOP** (angle de tall < 15°), validació frontal de semirectes i exclusió automàtica d'**Outliers** (*Leave-One-Out*).
-* **Blindatge híbrid (Oficial vs. Preliminar):** Les visuals ciutadanes pendents mai alteren una triangulació oficial; sense visuals professionals, ≥ 2 avisos ciutadans coherents generen una *Triangulació Preliminar (No Confirmada)*.
+### 2. Intel·ligència Operativa i Nucli Geodèsic (`js/core/geo-math.js`)
+* **Projecció nativa exacta (offline):** WGS84/ETRS89 ↔ **UTM 31T (EPSG:25831)** per sèrie de Krüger de 4t ordre (< 1 mm) amb declinació magnètica (`+1,9°`) i convergència de meridians aplicades en segon pla.
+* **Triangulació ponderada IRLS:** El·lipse d'error al 95%, control **GDOP** (angle de tall < 15°), validació frontal de semirectes, filtre automàtic d'**Outliers** (*Leave-One-Out*) i blindatge híbrid **Oficial vs. Preliminar**.
+* **Suggeriment de confirmació per ràdio:** Calcula automàticament les 2 millors torres del catàleg (rumb UTM exacte, distància en km i angle de tall estimat) per demanar creuament immediat per emissora.
+* **Associació suggerida a la safata pendent:** Detecta quan una visual entrant coincideix (< 1,5 km perpendiculars i <= 12°) amb un incident actiu i permet agrupar-la en 1 clic.
+* **Gestió neta de safata i eliminació forense:** Descart individual o massiu (**Buidar safata**) i eliminació d'incidents arxivant les visuals associades com a `descartada` sense retornar-les a pendents.
 
-### 3. Brúixola Tàctica 3D i Visor HUD (`js/hardware/compass-hud.js`)
-* **Sense *gimbal lock*:** Prioritza `AbsoluteOrientationSensor` (quaternions) amb fallback universal a matriu de rotació 3D ($R_z R_x R_y$) projectant el vector òptic de la càmera posterior `(0, 0, -1)` al pla ENU, i estabilització específica per a iOS.
-* **Filtre de pas baix circular adaptatiu (EMA):** Elimina el tremolor del pols sense afegir retard en girs ràpids.
-* **Captura directa amb segell:** Estampa sobre la fotografia l'indicatiu, data/hora, coordenades ETRS89 UTM 31T, rumb i inclinació.
+### 3. Exportació SIG, Auditoria i Avís Acústic
+* **Exportació immediata:** Text estructurat per ràdio/WhatsApp, enllaços a **ICGC Vissir** i **Google Maps**, descàrrega **KML** (Google Earth Pro / QGIS), **GeoJSON**, **CSV**, **JSON** i **Informe imprimible**.
+* **Historial d'auditoria visible:** Mostra al peu de cada incident la traçabilitat completa (`incident_audit_log`) amb indicatiu de l'operador, hora i detall del canvi.
+* **Avís acústic discret (Web Audio API):** To bitonal suau i parpelleig de la safata en rebre una visual nova en temps real, amb botó **So ON / Silenci** a la barra superior.
 
-### 4. Cartografia Oficial ICGC i Mode 100% Offline
-* Capes **ICGC Topogràfic**, **ICGC Ortofoto** i **OpenStreetMap** amb caché de tessel·les al Service Worker (`sw.js`).
-* **Radar Vectorial Offline (SVG)** i cua local **IndexedDB** amb sincronització automàtica en recuperar cobertura.
-* **Mode Dia (paleta DIBA alt contrast)** i **Mode Nit (pissarra baixa fatiga visual)**.
+### 4. Brúixola Tàctica 3D i Mode 100% Offline
+* **Sense *gimbal lock*:** `AbsoluteOrientationSensor` (quaternions) + fallback a matriu de rotació 3D ($R_z R_x R_y$) sobre la càmera posterior `(0, 0, -1)` + filtre de pas baix circular adaptatiu.
+* Capes oficials **ICGC Topogràfic**, **ICGC Ortofoto**, **OpenStreetMap**, **Radar Vectorial Offline (SVG)** i cua **IndexedDB** amb sincronització automàtica.
 
 ---
 
-## 🛠️ Desplegament i ús
-
-### A. Mode Producció en Temps Real (Supabase + PostGIS + RLS)
-1. Executa `supabase/01_schema_rls_realtime.sql` a **SQL Editor** de Supabase.
-2. Crea els usuaris operatius a **Authentication → Users** (amb *Auto Confirm User*) i assigna'ls el rol a `public.profiles`:
-   ```sql
-   INSERT INTO public.profiles (id, callsign, role, sector_id)
-   VALUES ('<USER_UID>', 'CECAT', 'coord', 'METRO_NORD');
-   ```
-3. Configura `url` i `anonKey` a `js/config/supabase-config.js` i publica a **GitHub Pages**.
-4. **Accés ciutadà:** URL principal (`https://.../`). **Accés ràpid personal operatiu:** `https://.../?acc=agent` (Agents) o `https://.../?acc=coord` (Coordinació).
-
-### B. Mode Simulador DIBA (sense servidor)
-Si `url` i `anonKey` a `js/config/supabase-config.js` es deixen buits, l'app habilita les 3 pestanyes en mode demostració local via `BroadcastChannel`.
-
----
-
-## 📄 Autoria i Propietat Intel·lectual
+## Autoria i Propietat Intel·lectual
 * **Autor i titular dels drets:** Lluís Calsina Pipó — *Guaita31T*
 * **Copyright:** © 2026 Lluís Calsina Pipó. Tots els drets reservats.
 * **Llicència:** Programari propietari preparat per a inscripció al **Registre de la Propietat Intel·lectual (RPI)**.

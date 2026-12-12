@@ -1,15 +1,31 @@
 /**
  * @fileoverview Exportació immediata de fitxes d'incident: text estructurat per ràdio/WhatsApp,
- * enllaços directes a Google Maps i Vissir ICGC, descàrrega JSON/CSV i informe imprimible.
+ * enllaços directes a Google Maps i Vissir ICGC, descàrrega KML (Google Earth/QGIS), GeoJSON,
+ * JSON, CSV i informe imprimible.
  * @project Guaita31T
  * @module services/export-service
- * @version 2.4.0
+ * @version 2.5.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
-import { formatUtm31T, utmDistanceAndBearing } from '../core/geo-math.js';
+import {
+  formatUtm31T,
+  utmDistanceAndBearing,
+  projectUtmPoint,
+  utm31TToLatLon,
+  buildErrorEllipsePolygon
+} from '../core/geo-math.js';
+
+function escapeXml(str = '') {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
 
 export function buildMapLinks(lat, lon, utmX, utmY) {
   if (lat == null || lon == null) return { googleMaps: '', icgcVissir: '' };
@@ -28,7 +44,7 @@ export function buildRadioWhatsAppSummary(incident, sightings) {
 
   const links = buildMapLinks(incident.calc_lat, incident.calc_lon, incident.calc_utm_x, incident.calc_utm_y);
   const lines = [
-    `🔥 *GUAITA31T · ${incident.code}*`,
+    `*GUAITA31T · ${incident.code}*`,
     `*Incident:* ${incident.title}`,
     `*Sector / Comarca:* ${incident.sectorId} · ${incident.comarca}`,
     `*Estat:* ${incident.status.toUpperCase()} | *Tipus càlcul:* ${modeLabel}`,
@@ -39,7 +55,7 @@ export function buildRadioWhatsAppSummary(incident, sightings) {
     lines.push(
       `*ETRS89 UTM 31T:* ${formatUtm31T(incident.calc_utm_x, incident.calc_utm_y)}`,
       `*WGS84:* ${incident.calc_lat.toFixed(5)}, ${incident.calc_lon.toFixed(5)}`,
-      `*Incertesa (95%):* ±${incident.uncertainty_radius_m} m | *Angle tall:* ${incident.max_cut_angle_deg.toFixed(1)}°${incident.gdop_warning ? ' ⚠️ GDOP' : ''}`,
+      `*Incertesa (95%):* ±${incident.uncertainty_radius_m} m | *Angle tall:* ${incident.max_cut_angle_deg.toFixed(1)}°${incident.gdop_warning ? ' [ALERTA GDOP]' : ''}`,
       `*Google Maps:* ${links.googleMaps}`,
       `*ICGC Vissir:* ${links.icgcVissir}`
     );
@@ -75,7 +91,7 @@ function triggerDownload(filename, content, mimeType) {
 export function exportIncidentJson(incident, sightings) {
   const payload = {
     exported_at: new Date().toISOString(),
-    system: 'Guaita31T v2.4.0',
+    system: 'Guaita31T v2.5.0',
     crs: 'ETRS89 / UTM zone 31N (EPSG:25831)',
     incident,
     sightings
@@ -98,6 +114,197 @@ export function exportIncidentCsv(incident, sightings) {
     ].join(',')
   );
   triggerDownload(`${incident.code}.csv`, [header.join(','), ...rows].join('\n'), 'text/csv;charset=utf-8');
+}
+
+/**
+ * Exporta l'incident complet en format GeoJSON (RFC 7946) llest per importar a QGIS o visors SIG.
+ */
+export function exportIncidentGeoJson(incident, sightings) {
+  const tri = incident.triangulation || {};
+  const features = [];
+
+  if (tri.converged) {
+    features.push({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [Number(tri.lon.toFixed(6)), Number(tri.lat.toFixed(6))] },
+      properties: {
+        feature_type: 'triangulated_focus',
+        code: incident.code,
+        title: incident.title,
+        status: incident.status,
+        mode: tri.isPreliminary ? 'preliminary' : 'official',
+        utm_31t: formatUtm31T(tri.utmX, tri.utmY),
+        utm_x: Math.round(tri.utmX),
+        utm_y: Math.round(tri.utmY),
+        uncertainty_radius_m: tri.uncertaintyRadiusM,
+        max_cut_angle_deg: Number(tri.maxCutAngleDeg.toFixed(1)),
+        gdop_warning: Boolean(tri.gdopWarning)
+      }
+    });
+
+    const ellipsePts = buildErrorEllipsePolygon(tri.utmX, tri.utmY, tri.errorEllipse, 48);
+    if (ellipsePts.length > 2) {
+      const ring = ellipsePts.map(([lat, lon]) => [Number(lon.toFixed(6)), Number(lat.toFixed(6))]);
+      ring.push(ring[0]);
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Polygon', coordinates: [ring] },
+        properties: {
+          feature_type: 'error_ellipse_95',
+          code: incident.code,
+          semi_major_m: tri.errorEllipse.semiMajorM,
+          semi_minor_m: tri.errorEllipse.semiMinorM,
+          angle_deg: tri.errorEllipse.angleDeg
+        }
+      });
+    }
+  }
+
+  for (const s of sightings) {
+    if (s.validation_status === 'descartada') continue;
+    const rayLen = tri.converged
+      ? Math.max(8000, utmDistanceAndBearing(s.origin_utm_x, s.origin_utm_y, tri.utmX, tri.utmY).distanceM * 1.25)
+      : 22000;
+    const endUtm = projectUtmPoint(s.origin_utm_x, s.origin_utm_y, s.azimuth_grid_deg, rayLen);
+    const endLl = utm31TToLatLon(endUtm.utmX, endUtm.utmY);
+
+    features.push({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [Number(s.origin_lon.toFixed(6)), Number(s.origin_lat.toFixed(6))] },
+      properties: {
+        feature_type: 'observer',
+        callsign: s.observer_callsign,
+        role: s.observer_role,
+        validation_status: s.validation_status,
+        utm_31t: formatUtm31T(s.origin_utm_x, s.origin_utm_y),
+        azimuth_grid_deg: s.azimuth_grid_deg,
+        is_outlier: Boolean(s.is_outlier)
+      }
+    });
+
+    features.push({
+      type: 'Feature',
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [Number(s.origin_lon.toFixed(6)), Number(s.origin_lat.toFixed(6))],
+          [Number(endLl.lon.toFixed(6)), Number(endLl.lat.toFixed(6))]
+        ]
+      },
+      properties: {
+        feature_type: 'azimuth_ray',
+        callsign: s.observer_callsign,
+        role: s.observer_role,
+        validation_status: s.validation_status,
+        azimuth_grid_deg: s.azimuth_grid_deg,
+        angular_residual_deg: s.angular_residual_deg,
+        is_outlier: Boolean(s.is_outlier)
+      }
+    });
+  }
+
+  const fc = {
+    type: 'FeatureCollection',
+    name: `${incident.code}_Guaita31T`,
+    features
+  };
+  triggerDownload(`${incident.code}.geojson`, JSON.stringify(fc, null, 2), 'application/geo+json');
+}
+
+/**
+ * Exporta l'incident en format KML 2.2 per obrir directament a Google Earth Pro / QGIS.
+ */
+export function exportIncidentKml(incident, sightings) {
+  const tri = incident.triangulation || {};
+  const placemarks = [];
+
+  if (tri.converged) {
+    const modeTxt = tri.isPreliminary ? 'TRIANGULACIÓ PRELIMINAR (NO CONFIRMADA)' : 'TRIANGULACIÓ OFICIAL';
+    const focusStyle = tri.isPreliminary ? '#style-prelim' : '#style-official';
+    placemarks.push(`
+      <Placemark>
+        <name>${escapeXml(`${incident.code} · ${modeTxt}`)}</name>
+        <description>${escapeXml(
+          `${incident.title} | ETRS89 UTM 31T: ${formatUtm31T(tri.utmX, tri.utmY)} | Incertesa 95%: ±${tri.uncertaintyRadiusM} m | Tall: ${tri.maxCutAngleDeg.toFixed(1)}°`
+        )}</description>
+        <styleUrl>${focusStyle}</styleUrl>
+        <Point><coordinates>${tri.lon.toFixed(6)},${tri.lat.toFixed(6)},0</coordinates></Point>
+      </Placemark>`);
+
+    const ellipsePts = buildErrorEllipsePolygon(tri.utmX, tri.utmY, tri.errorEllipse, 48);
+    if (ellipsePts.length > 2) {
+      const coordStr = [...ellipsePts, ellipsePts[0]]
+        .map(([lat, lon]) => `${lon.toFixed(6)},${lat.toFixed(6)},0`)
+        .join(' ');
+      placemarks.push(`
+      <Placemark>
+        <name>El·lipse d'incertesa 95% (±${tri.uncertaintyRadiusM} m)</name>
+        <styleUrl>${focusStyle}</styleUrl>
+        <Polygon>
+          <outerBoundaryIs><LinearRing><coordinates>${coordStr}</coordinates></LinearRing></outerBoundaryIs>
+        </Polygon>
+      </Placemark>`);
+    }
+  }
+
+  for (const s of sightings) {
+    if (s.validation_status === 'descartada') continue;
+    const rayLen = tri.converged
+      ? Math.max(8000, utmDistanceAndBearing(s.origin_utm_x, s.origin_utm_y, tri.utmX, tri.utmY).distanceM * 1.25)
+      : 22000;
+    const endUtm = projectUtmPoint(s.origin_utm_x, s.origin_utm_y, s.azimuth_grid_deg, rayLen);
+    const endLl = utm31TToLatLon(endUtm.utmX, endUtm.utmY);
+
+    const styleUrl = s.is_outlier
+      ? '#style-outlier'
+      : s.validation_status === 'pendent'
+        ? '#style-pending'
+        : '#style-ray';
+
+    placemarks.push(`
+      <Placemark>
+        <name>${escapeXml(`${s.observer_callsign} (${s.azimuth_grid_deg.toFixed(1)}° UTM)`)}</name>
+        <description>${escapeXml(`Rol: ${s.observer_role} | Estat: ${s.validation_status} | Origen: ${formatUtm31T(s.origin_utm_x, s.origin_utm_y)}`)}</description>
+        <styleUrl>${styleUrl}</styleUrl>
+        <Point><coordinates>${s.origin_lon.toFixed(6)},${s.origin_lat.toFixed(6)},0</coordinates></Point>
+      </Placemark>
+      <Placemark>
+        <name>${escapeXml(`Visual ${s.observer_callsign}`)}</name>
+        <styleUrl>${styleUrl}</styleUrl>
+        <LineString>
+          <tessellate>1</tessellate>
+          <coordinates>${s.origin_lon.toFixed(6)},${s.origin_lat.toFixed(6)},0 ${endLl.lon.toFixed(6)},${endLl.lat.toFixed(6)},0</coordinates>
+        </LineString>
+      </Placemark>`);
+  }
+
+  const kml = `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>${escapeXml(`Guaita31T · ${incident.code} · ${incident.title}`)}</name>
+    <description>${escapeXml('Exportació cartogràfica generada per Guaita31T v2.5.0 (ETRS89 UTM 31T)')}</description>
+    <Style id="style-official">
+      <LineStyle><color>ff2e10c8</color><width>3</width></LineStyle>
+      <PolyStyle><color>442e10c8</color></PolyStyle>
+    </Style>
+    <Style id="style-prelim">
+      <LineStyle><color>ff0677d9</color><width>3</width></LineStyle>
+      <PolyStyle><color>440677d9</color></PolyStyle>
+    </Style>
+    <Style id="style-ray">
+      <LineStyle><color>ff32431b</color><width>2.5</width></LineStyle>
+    </Style>
+    <Style id="style-pending">
+      <LineStyle><color>aa0677d9</color><width>2</width></LineStyle>
+    </Style>
+    <Style id="style-outlier">
+      <LineStyle><color>ff2626dc</color><width>2</width></LineStyle>
+    </Style>
+    ${placemarks.join('')}
+  </Document>
+</kml>`;
+
+  triggerDownload(`${incident.code}.kml`, kml, 'application/vnd.google-earth.kml+xml');
 }
 
 export function openPrintableReport(incident, sightings) {
@@ -147,7 +354,7 @@ export function openPrintableReport(incident, sightings) {
       <thead><tr><th>Indicatiu</th><th>Rol</th><th>Estat</th><th>Origen UTM 31T</th><th>Rumb UTM</th><th>Residu</th><th>Hora</th></tr></thead>
       <tbody>${rowsHtml}</tbody>
     </table>
-    <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T · Generat el ${new Date().toLocaleString('ca-ES')}</div>
+    <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v2.5.0 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
     <script>window.print();</script>
   </body></html>`);
   win.document.close();

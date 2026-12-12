@@ -3,7 +3,7 @@
  * ponderada IRLS amb el·lipse d'error 95%, control GDOP, detecció d'outliers LOO i mode híbrid.
  * @project Guaita31T
  * @module core/geo-math
- * @version 2.0.0
+ * @version 2.5.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -481,4 +481,137 @@ export function formatUtm31T(utmX, utmY) {
     return '—';
   }
   return `31T ${Math.round(utmX)} E · ${Math.round(utmY)} N`;
+}
+
+/**
+ * Suggereix les millors torres fixes del catàleg per demanar confirmació creuada per ràdio.
+ * - Si l'incident ja té punt triangulat: calcula rumb UTM exacte i distància real des de cada torre
+ *   que encara no ha aportat visual activa, prioritzant proximitat i bon angle de tall.
+ * - Si només hi ha 1 visual activa: projecta un punt de referència a 6 km i busca les torres
+ *   més properes amb millor geometria de creuament (>= 25°).
+ */
+export function suggestConfirmationTowers(incident, towersCatalog = [], incidentSightings = [], limit = 2) {
+  if (!incident || !towersCatalog.length) return { isEstimated: false, towers: [] };
+
+  const activeSightings = incidentSightings.filter((s) => s.validation_status !== 'descartada');
+  const tri = incident.triangulation || {};
+
+  let targetX = null;
+  let targetY = null;
+  let isEstimated = false;
+
+  if (tri.converged && incident.calc_utm_x != null && incident.calc_utm_y != null) {
+    targetX = incident.calc_utm_x;
+    targetY = incident.calc_utm_y;
+  } else if (activeSightings.length === 1) {
+    const single = activeSightings[0];
+    const proj = projectUtmPoint(single.origin_utm_x, single.origin_utm_y, single.azimuth_grid_deg, 6000);
+    targetX = proj.utmX;
+    targetY = proj.utmY;
+    isEstimated = true;
+  } else {
+    return { isEstimated: false, towers: [] };
+  }
+
+  const usedCodes = new Set(activeSightings.map((s) => (s.observer_callsign || '').toUpperCase()));
+  const existingVectors = activeSightings.map((s) => {
+    const rad = s.azimuth_grid_deg * DEG2RAD;
+    return { ux: Math.sin(rad), uy: Math.cos(rad) };
+  });
+
+  const candidates = [];
+  for (const t of towersCatalog) {
+    if (usedCodes.has(t.code.toUpperCase())) continue;
+    const tooCloseToExisting = activeSightings.some(
+      (s) => Math.hypot(s.origin_utm_x - t.utm_x, s.origin_utm_y - t.utm_y) < 150
+    );
+    if (tooCloseToExisting) continue;
+
+    const { distanceM, bearingDeg } = utmDistanceAndBearing(t.utm_x, t.utm_y, targetX, targetY);
+    const tRad = bearingDeg * DEG2RAD;
+    const tux = Math.sin(tRad);
+    const tuy = Math.cos(tRad);
+
+    let bestCutAngleDeg = 90;
+    if (existingVectors.length > 0) {
+      bestCutAngleDeg = Math.max(
+        ...existingVectors.map((v) => {
+          const dot = Math.min(1, Math.abs(tux * v.ux + tuy * v.uy));
+          return Math.acos(dot) * RAD2DEG;
+        })
+      );
+    }
+
+    // Puntuació combinada: proximitat (km) penalitzant angles de tall pobres (< 25°)
+    const distKm = distanceM / 1000;
+    const geometryPenalty = bestCutAngleDeg < 20 ? 25 : bestCutAngleDeg < 30 ? 8 : 0;
+    const score = distKm + geometryPenalty;
+
+    candidates.push({
+      id: t.id,
+      code: t.code,
+      name: t.name,
+      comarca: t.comarca,
+      bearingDeg: Number(bearingDeg.toFixed(0)),
+      distanceKm: Number(distKm.toFixed(1)),
+      bestCutAngleDeg: Number(bestCutAngleDeg.toFixed(0)),
+      score
+    });
+  }
+
+  candidates.sort((a, b) => a.score - b.score);
+  return {
+    isEstimated,
+    towers: candidates.slice(0, limit)
+  };
+}
+
+/**
+ * Analitza si una visual sense agrupar apunta de forma coherent a algun incident actiu.
+ * Comprova orientació frontal (tFront > 0), distància perpendicular <= maxPerpDistM
+ * i desviació angular <= 12°. Retorna la millor coincidència o null.
+ */
+export function suggestIncidentMatchForSighting(sighting, incidents = [], maxPerpDistM = 1500) {
+  if (!sighting || !incidents.length) return null;
+
+  const rad = sighting.azimuth_grid_deg * DEG2RAD;
+  const ux = Math.sin(rad);
+  const uy = Math.cos(rad);
+  const nx = Math.cos(rad);
+  const ny = -Math.sin(rad);
+
+  let bestMatch = null;
+
+  for (const inc of incidents) {
+    if (inc.status === 'tancat' || inc.status === 'falsa_alarma') continue;
+    if (inc.calc_utm_x == null || inc.calc_utm_y == null) continue;
+
+    const dx = inc.calc_utm_x - sighting.origin_utm_x;
+    const dy = inc.calc_utm_y - sighting.origin_utm_y;
+    const tFront = ux * dx + uy * dy;
+    if (tFront <= 0) continue;
+
+    const distM = Math.hypot(dx, dy);
+    if (distM > 45000) continue;
+
+    const perpDistM = Math.abs(nx * dx + ny * dy);
+    const actualBearing = normalizeDeg(Math.atan2(dx, dy) * RAD2DEG);
+    const angularDiffDeg = Math.abs(wrapSignedDeg(actualBearing - sighting.azimuth_grid_deg));
+
+    // Tolerància adaptativa: <= 1,5 km perpendicular o dins el con angular raonable (<= 12°)
+    if (perpDistM <= maxPerpDistM && angularDiffDeg <= 12.0) {
+      if (!bestMatch || perpDistM < bestMatch.perpDistM) {
+        bestMatch = {
+          incidentId: inc.id,
+          incidentCode: inc.code,
+          incidentTitle: inc.title,
+          perpDistM: Math.round(perpDistM),
+          angularDiffDeg: Number(angularDiffDeg.toFixed(1)),
+          distanceKm: Number((distM / 1000).toFixed(1))
+        };
+      }
+    }
+  }
+
+  return bestMatch;
 }

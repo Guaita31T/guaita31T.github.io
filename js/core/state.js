@@ -1,8 +1,9 @@
 /**
- * @fileoverview Store reactiu pub/sub per a incidents, visuals, filtres territorials i configuració.
+ * @fileoverview Store reactiu pub/sub per a incidents, visuals, filtres territorials,
+ * alertes acústiques i càlcul determinista de triangulacions.
  * @project Guaita31T
  * @module core/state
- * @version 2.0.0
+ * @version 2.5.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -15,6 +16,8 @@ const listeners = new Set();
 export const state = {
   role: 'coord',
   theme: 'day',
+  soundAlertsEnabled: true,
+  lastIncomingSightingTs: 0,
   online: navigator.onLine,
   declinationDeg: DEFAULT_DECLINATION_DEG,
   activeSectorFilter: 'ALL',
@@ -24,7 +27,7 @@ export const state = {
   sightings: [],
   offlineQueueCount: 0,
   fieldProfile: {
-    callsign: 'PVI-MN-04',
+    callsign: 'AG-MN-01',
     observerRole: 'pvi',
     towerId: null,
     sectorId: 'METRO_NORD'
@@ -50,8 +53,12 @@ export function getIncidentSightings(incidentId) {
   return state.sightings.filter((s) => s.incident_id === incidentId);
 }
 
+/**
+ * Retorna només les visuals sense incident assignat que NO han estat descartades.
+ * Les descartades queden arxivades per auditoria sense embrutar la safata operativa.
+ */
 export function getUnassignedSightings() {
-  return state.sightings.filter((s) => !s.incident_id);
+  return state.sightings.filter((s) => !s.incident_id && s.validation_status !== 'descartada');
 }
 
 export function recomputeAllTriangulations() {

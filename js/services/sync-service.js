@@ -1,19 +1,27 @@
 /**
- * @fileoverview Capa de sincronització desacoblada v2.0.0:
- * - SimulatorAdapter: BroadcastChannel + IndexedDB (demos sense servidor).
- * - SupabaseAdapter: PostgreSQL + Supabase Realtime + Storage privat + cua offline IndexedDB.
+ * @fileoverview Capa de sincronització desacoblada v2.5.0:
+ * - SimulatorAdapter: BroadcastChannel + IndexedDB + auditoria local.
+ * - SupabaseAdapter: PostgreSQL + Supabase Realtime + Storage privat + auditoria forense SQL.
+ * - Gestió neta de descarts individuals/massius, eliminació sense retorn de visuals i avís acústic.
  * @project Guaita31T
  * @module services/sync-service
- * @version 2.4.0
+ * @version 2.5.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
-import { state, recomputeAllTriangulations, notifyState, generateUuid } from '../core/state.js';
+import {
+  state,
+  recomputeAllTriangulations,
+  notifyState,
+  generateUuid,
+  getUnassignedSightings
+} from '../core/state.js';
 import { offlineStorage } from './storage-offline.js';
 import { SUPABASE_CONFIG, hasSupabaseCredentials } from '../config/supabase-config.js';
 import { getSupabaseClient, authService, getOrCreateCitizenDeviceHash } from './auth-service.js';
+import { audioAlert } from './audio-alert.js';
 
 const CHANNEL_NAME = 'guaita31t_realtime_bus';
 
@@ -26,6 +34,15 @@ function dataUrlToBlob(dataUrl) {
   return new Blob([bytes], { type: mime });
 }
 
+function triggerIncomingAlert(isNewSighting) {
+  if (!isNewSighting) return;
+  state.lastIncomingSightingTs = Date.now();
+  audioAlert.playIncomingSightingTone();
+}
+
+/* ============================================================================
+ * ADAPTADOR 1: SIMULADOR LOCAL (BroadcastChannel + IndexedDB)
+ * ========================================================================== */
 class SimulatorAdapter {
   constructor() {
     this.mode = 'simulator';
@@ -33,6 +50,18 @@ class SimulatorAdapter {
     if (this.channel) {
       this.channel.onmessage = (ev) => this.handleRemoteEvent(ev.data);
     }
+  }
+
+  async logLocalAudit(incidentId, sightingId, action, payloadDiff = {}) {
+    await offlineStorage.saveAuditEntry({
+      id: generateUuid(),
+      incident_id: incidentId || null,
+      sighting_id: sightingId || null,
+      actor_callsign: 'CECAT (Simulador)',
+      action,
+      payload_diff: payloadDiff,
+      created_at: new Date().toISOString()
+    });
   }
 
   async bootstrap() {
@@ -68,17 +97,35 @@ class SimulatorAdapter {
   async handleRemoteEvent(msg) {
     if (!msg || !msg.type) return;
     if (msg.type === 'UPSERT_INCIDENT') await this.applyIncidentLocal(msg.payload, false);
-    if (msg.type === 'UPSERT_SIGHTING') await this.applySightingLocal(msg.payload, false);
+    if (msg.type === 'UPSERT_SIGHTING') {
+      const isNew = !state.sightings.some((s) => s.id === msg.payload.id);
+      await this.applySightingLocal(msg.payload, false);
+      triggerIncomingAlert(isNew);
+    }
     if (msg.type === 'DELETE_INCIDENT') await this.deleteIncidentLocal(msg.payload.id, false);
+    if (msg.type === 'DISCARD_UNASSIGNED') await this.discardUnassignedLocal(msg.payload.ids || [], false);
     if (msg.type === 'RESET_DEMO') await this.bootstrap();
   }
 
   async applyIncidentLocal(incident, shouldBroadcast = true) {
     const idx = state.incidents.findIndex((i) => i.id === incident.id);
+    const prev = idx >= 0 ? state.incidents[idx] : null;
     if (idx >= 0) {
-      state.incidents[idx] = { ...state.incidents[idx], ...incident, updated_at: new Date().toISOString() };
+      state.incidents[idx] = { ...prev, ...incident, updated_at: new Date().toISOString() };
+      if (prev.status !== incident.status || prev.assigned_unit !== incident.assigned_unit) {
+        await this.logLocalAudit(incident.id, null, 'INCIDENT_UPDATED', {
+          status_from: prev.status,
+          status_to: incident.status,
+          unit_from: prev.assigned_unit,
+          unit_to: incident.assigned_unit
+        });
+      }
     } else {
       state.incidents.unshift(incident);
+      await this.logLocalAudit(incident.id, null, 'INCIDENT_CREATED', {
+        code: incident.code,
+        status: incident.status
+      });
     }
     await offlineStorage.saveIncident(state.incidents[idx >= 0 ? idx : 0]);
     recomputeAllTriangulations();
@@ -88,10 +135,31 @@ class SimulatorAdapter {
 
   async applySightingLocal(sighting, shouldBroadcast = true) {
     const idx = state.sightings.findIndex((s) => s.id === sighting.id);
+    const prev = idx >= 0 ? state.sightings[idx] : null;
     if (idx >= 0) {
-      state.sightings[idx] = { ...state.sightings[idx], ...sighting };
+      state.sightings[idx] = { ...prev, ...sighting };
+      if (
+        prev.validation_status !== sighting.validation_status ||
+        prev.weight_multiplier !== sighting.weight_multiplier ||
+        prev.incident_id !== sighting.incident_id ||
+        prev.force_include !== sighting.force_include
+      ) {
+        await this.logLocalAudit(sighting.incident_id || prev.incident_id, sighting.id, 'SIGHTING_MODERATED', {
+          callsign: sighting.observer_callsign,
+          validation_from: prev.validation_status,
+          validation_to: sighting.validation_status,
+          weight_to: sighting.weight_multiplier,
+          incident_to: sighting.incident_id
+        });
+      }
     } else {
       state.sightings.unshift(sighting);
+      if (sighting.incident_id) {
+        await this.logLocalAudit(sighting.incident_id, sighting.id, 'SIGHTING_RECEIVED', {
+          callsign: sighting.observer_callsign,
+          azimuth_grid_deg: sighting.azimuth_grid_deg
+        });
+      }
     }
     await offlineStorage.saveSighting(state.sightings[idx >= 0 ? idx : 0]);
     recomputeAllTriangulations();
@@ -99,11 +167,40 @@ class SimulatorAdapter {
     if (shouldBroadcast) this.broadcast('UPSERT_SIGHTING', sighting);
   }
 
+  async discardSighting(sightingId) {
+    const s = state.sightings.find((x) => x.id === sightingId);
+    if (!s) return;
+    await this.applySightingLocal({ ...s, incident_id: null, validation_status: 'descartada' }, navigator.onLine);
+  }
+
+  async discardUnassignedLocal(ids, shouldBroadcast = true) {
+    const idSet = new Set(ids);
+    for (const s of state.sightings) {
+      if (idSet.has(s.id)) {
+        s.validation_status = 'descartada';
+        s.incident_id = null;
+        await offlineStorage.saveSighting(s);
+      }
+    }
+    recomputeAllTriangulations();
+    notifyState('unassigned_discarded');
+    if (shouldBroadcast) this.broadcast('DISCARD_UNASSIGNED', { ids });
+  }
+
+  async discardAllUnassignedSightings() {
+    const ids = getUnassignedSightings().map((s) => s.id);
+    if (!ids.length) return 0;
+    await this.discardUnassignedLocal(ids, navigator.onLine);
+    return ids.length;
+  }
+
   async deleteIncidentLocal(incidentId, shouldBroadcast = true) {
     state.incidents = state.incidents.filter((i) => i.id !== incidentId);
+    // Marquem les visuals associades com a descartades perquè no tornin a la safata pendent
     for (const s of state.sightings) {
       if (s.incident_id === incidentId) {
         s.incident_id = null;
+        s.validation_status = 'descartada';
         await offlineStorage.saveSighting(s);
       }
     }
@@ -118,6 +215,11 @@ class SimulatorAdapter {
 
   async deleteIncident(incidentId) {
     await this.deleteIncidentLocal(incidentId, navigator.onLine);
+  }
+
+  async getIncidentAuditLog(incidentId) {
+    if (!incidentId) return [];
+    return offlineStorage.getAuditEntriesByIncident(incidentId);
   }
 
   async pushIncident(incident) {
@@ -146,7 +248,7 @@ class SimulatorAdapter {
     const record = {
       id: sighting.id || generateUuid(),
       incident_id: sighting.incident_id || null,
-      observer_callsign: sighting.observer_callsign || (isCitizen ? 'CIUTADA' : 'UNITAT'),
+      observer_callsign: sighting.observer_callsign || (isCitizen ? 'CIUTADA' : 'AGENT'),
       observer_role: sighting.observer_role || 'pvi',
       origin_utm_x: sighting.origin_utm_x,
       origin_utm_y: sighting.origin_utm_y,
@@ -193,10 +295,14 @@ class SimulatorAdapter {
   }
 }
 
+/* ============================================================================
+ * ADAPTADOR 2: SUPABASE REALTIME + RLS + STORAGE PRIVAT + AUDITORIA SQL
+ * ========================================================================== */
 class SupabaseAdapter {
   constructor() {
     this.mode = 'supabase';
     this.realtimeChannel = null;
+    this.profileCallsignCache = new Map();
   }
 
   dbToUiIncident(row) {
@@ -269,7 +375,6 @@ class SupabaseAdapter {
 
     await authService.init();
 
-    // Si no està autenticat com a staff (ciutadà anònim), no carreguem cap dada operativa
     if (!authService.isAuthenticatedStaff()) {
       state.incidents = [];
       state.sightings = [];
@@ -333,6 +438,7 @@ class SupabaseAdapter {
           for (const s of state.sightings) {
             if (s.incident_id === delId) {
               s.incident_id = null;
+              s.validation_status = 'descartada';
               await offlineStorage.saveSighting(s);
             }
           }
@@ -357,10 +463,12 @@ class SupabaseAdapter {
         if (!payload.new) return;
         const s = await this.hydrateSighting(payload.new);
         const idx = state.sightings.findIndex((x) => x.id === s.id);
+        const isNew = idx < 0;
         if (idx >= 0) state.sightings[idx] = { ...state.sightings[idx], ...s };
         else state.sightings.unshift(s);
         await offlineStorage.saveSighting(s);
         recomputeAllTriangulations();
+        triggerIncomingAlert(isNew && payload.eventType === 'INSERT');
         notifyState('rt_sighting');
       })
       .subscribe();
@@ -376,16 +484,56 @@ class SupabaseAdapter {
 
   broadcast() {}
 
+  async discardSighting(sightingId) {
+    const s = state.sightings.find((x) => x.id === sightingId);
+    if (!s) return;
+    await this.applySightingLocal({ ...s, incident_id: null, validation_status: 'descartada' });
+  }
+
+  async discardAllUnassignedSightings() {
+    const targets = getUnassignedSightings();
+    if (!targets.length) return 0;
+    const ids = targets.map((s) => s.id);
+
+    const sb = getSupabaseClient();
+    if (navigator.onLine && sb && authService.isCoordinator()) {
+      const { error } = await sb
+        .from('sightings')
+        .update({ validation_status: 'descartada', incident_id: null })
+        .in('id', ids);
+      if (error) throw error;
+    }
+
+    for (const s of targets) {
+      s.validation_status = 'descartada';
+      s.incident_id = null;
+      await offlineStorage.saveSighting(s);
+    }
+    recomputeAllTriangulations();
+    notifyState('unassigned_discarded');
+    return ids.length;
+  }
+
   async deleteIncident(incidentId) {
     const sb = getSupabaseClient();
     if (navigator.onLine && sb && authService.isCoordinator()) {
-      const { error } = await sb.from('incidents').delete().eq('id', incidentId);
-      if (error) throw error;
+      // 1. Primer arxivem/descartem les visuals associades perquè no tornin a la safata pendent
+      const { error: sightErr } = await sb
+        .from('sightings')
+        .update({ validation_status: 'descartada', incident_id: null })
+        .eq('incident_id', incidentId);
+      if (sightErr) throw sightErr;
+
+      // 2. Eliminem l'incident
+      const { error: incErr } = await sb.from('incidents').delete().eq('id', incidentId);
+      if (incErr) throw incErr;
     }
+
     state.incidents = state.incidents.filter((i) => i.id !== incidentId);
     for (const s of state.sightings) {
       if (s.incident_id === incidentId) {
         s.incident_id = null;
+        s.validation_status = 'descartada';
         await offlineStorage.saveSighting(s);
       }
     }
@@ -395,6 +543,38 @@ class SupabaseAdapter {
     await offlineStorage.deleteIncident(incidentId);
     recomputeAllTriangulations();
     notifyState('incident_deleted');
+  }
+
+  async getIncidentAuditLog(incidentId) {
+    const sb = getSupabaseClient();
+    if (!sb || !incidentId || !navigator.onLine || !authService.isCoordinator()) return [];
+
+    // Carreguem un cop el mapa d'indicatius per mostrar noms llegibles en lloc d'UUIDs
+    if (this.profileCallsignCache.size === 0) {
+      const { data: profs } = await sb.from('profiles').select('id, callsign');
+      for (const p of profs || []) {
+        this.profileCallsignCache.set(p.id, p.callsign);
+      }
+    }
+
+    const { data, error } = await sb
+      .from('incident_audit_log')
+      .select('id, incident_id, sighting_id, actor_id, action, payload_diff, created_at')
+      .eq('incident_id', incidentId)
+      .order('created_at', { ascending: false })
+      .limit(40);
+
+    if (error) {
+      console.warn('[Audit] Error llegint historial:', error.message);
+      return [];
+    }
+
+    return (data || []).map((row) => ({
+      ...row,
+      actor_callsign: row.actor_id
+        ? this.profileCallsignCache.get(row.actor_id) || 'Personal autenticat'
+        : 'Sistema'
+    }));
   }
 
   async applyIncidentLocal(incident) {
@@ -481,7 +661,7 @@ class SupabaseAdapter {
       id,
       incident_id: isCitizen ? null : (sighting.incident_id || null),
       observer_id: isCitizen ? null : (authService.user?.id || null),
-      observer_callsign: sighting.observer_callsign || (isCitizen ? 'CIUTADA' : 'UNITAT'),
+      observer_callsign: sighting.observer_callsign || (isCitizen ? 'CIUTADA' : 'AGENT'),
       observer_role: isCitizen ? 'citizen' : sighting.observer_role,
       origin_utm_x: sighting.origin_utm_x,
       origin_utm_y: sighting.origin_utm_y,
@@ -515,7 +695,6 @@ class SupabaseAdapter {
     const photoPath = await this.uploadPhotoIfNeeded(record);
     const { photo_data, ...dbPayload } = record;
 
-    // Sense .select() perquè el rol anon (ciutadà) no té permís SELECT per política RLS
     const { error } = await sb.from('sightings').insert({ ...dbPayload, photo_path: photoPath });
     if (error) {
       if (error.message?.includes('RATE_LIMIT_EXCEEDED')) {

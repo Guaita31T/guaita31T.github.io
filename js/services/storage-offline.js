@@ -1,16 +1,16 @@
 /**
  * @fileoverview Capa de persistència IndexedDB per a mode 100% offline: cua de sincronització,
- * emmagatzematge d'incidents, visuals i configuració d'usuari.
+ * emmagatzematge d'incidents, visuals, registre d'auditoria local i configuració d'usuari.
  * @project Guaita31T
  * @module services/storage-offline
- * @version 2.4.0
+ * @version 2.5.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
 const DB_NAME = 'guaita31t_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbPromise = null;
 
@@ -28,6 +28,10 @@ function openDb() {
       }
       if (!db.objectStoreNames.contains('outbox')) {
         db.createObjectStore('outbox', { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains('audit_log')) {
+        const auditStore = db.createObjectStore('audit_log', { keyPath: 'id' });
+        auditStore.createIndex('by_incident', 'incident_id', { unique: false });
       }
       if (!db.objectStoreNames.contains('meta')) {
         db.createObjectStore('meta', { keyPath: 'key' });
@@ -66,6 +70,15 @@ export const offlineStorage = {
   async getAllSightings() {
     return runTx('sightings', 'readonly', (s) => s.getAll());
   },
+  async saveAuditEntry(entry) {
+    return runTx('audit_log', 'readwrite', (s) => s.put(entry));
+  },
+  async getAuditEntriesByIncident(incidentId) {
+    const all = await runTx('audit_log', 'readonly', (s) => s.getAll());
+    return all
+      .filter((e) => e.incident_id === incidentId)
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  },
   async enqueueOutbox(action) {
     return runTx('outbox', 'readwrite', (s) => s.put(action));
   },
@@ -85,7 +98,7 @@ export const offlineStorage = {
   async clearOperationalData() {
     const db = await openDb();
     await Promise.all(
-      ['incidents', 'sightings', 'outbox'].map(
+      ['incidents', 'sightings', 'outbox', 'audit_log'].map(
         (name) =>
           new Promise((res, rej) => {
             const tx = db.transaction(name, 'readwrite');
