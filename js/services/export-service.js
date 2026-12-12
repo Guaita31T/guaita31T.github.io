@@ -4,7 +4,7 @@
  * GPX 1.1 (OsmAnd/Garmin), KML (Google Earth/QGIS), GeoJSON, JSON, CSV i informe imprimible.
  * @project Guaita31T
  * @module services/export-service
- * @version 2.7.0
+ * @version 2.7.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -73,8 +73,7 @@ export function buildEmergencyDispatchMessage(incident, municipalityInfo = null)
     lines.push(`*Unitat assignada:* ${incident.assigned_unit}`);
   }
 
-  return lines.join('
-');
+  return lines.join('\n');
 }
 
 export function buildRadioWhatsAppSummary(incident, sightings, municipalityInfo = null) {
@@ -105,8 +104,7 @@ export function buildRadioWhatsAppSummary(incident, sightings, municipalityInfo 
     );
   }
 
-  lines.push(`
-*Visuals (${sightings.length}):*`);
+  lines.push(`\n*Visuals (${sightings.length}):*`);
   for (const s of sightings) {
     const distInfo =
       tri.converged
@@ -118,8 +116,7 @@ export function buildRadioWhatsAppSummary(incident, sightings, municipalityInfo 
     );
   }
 
-  return lines.join('
-');
+  return lines.join('\n');
 }
 
 function triggerDownload(filename, content, mimeType) {
@@ -162,13 +159,12 @@ export function exportIncidentGpx(incident, sightings, municipalityInfo = null) 
   }
 
   const gpx = `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Guaita31T v2.7.0" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="Guaita31T v2.7.1" xmlns="http://www.topografix.com/GPX/1/1">
   <metadata>
     <name>${escapeXml(`Guaita31T · ${incident.code}`)}</name>
     <time>${new Date().toISOString()}</time>
   </metadata>
-${waypoints.join('
-')}
+${waypoints.join('\n')}
 </gpx>`;
 
   triggerDownload(`${incident.code}.gpx`, gpx, 'application/gpx+xml');
@@ -177,7 +173,7 @@ ${waypoints.join('
 export function exportIncidentJson(incident, sightings) {
   const payload = {
     exported_at: new Date().toISOString(),
-    system: 'Guaita31T v2.7.0',
+    system: 'Guaita31T v2.7.1',
     crs: 'ETRS89 / UTM zone 31N (EPSG:25831)',
     incident,
     sightings
@@ -199,8 +195,7 @@ export function exportIncidentCsv(incident, sightings) {
       s.is_outlier ? 'TRUE' : 'FALSE', s.angular_residual_deg ?? '', s.captured_at
     ].join(',')
   );
-  triggerDownload(`${incident.code}.csv`, [header.join(','), ...rows].join('
-'), 'text/csv;charset=utf-8');
+  triggerDownload(`${incident.code}.csv`, [header.join(','), ...rows].join('\n'), 'text/csv;charset=utf-8');
 }
 
 export function exportIncidentGeoJson(incident, sightings) {
@@ -364,7 +359,7 @@ export function exportIncidentKml(incident, sightings, municipalityInfo = null) 
 <kml xmlns="http://www.opengis.net/kml/2.2">
   <Document>
     <name>${escapeXml(`Guaita31T · ${incident.code} · ${incident.title}`)}</name>
-    <description>${escapeXml('Exportació cartogràfica generada per Guaita31T v2.7.0 (ETRS89 UTM 31T)')}</description>
+    <description>${escapeXml('Exportació cartogràfica generada per Guaita31T v2.7.1 (ETRS89 UTM 31T)')}</description>
     <Style id="style-official">
       <LineStyle><color>ff2e10c8</color><width>3</width></LineStyle>
       <PolyStyle><color>442e10c8</color></PolyStyle>
@@ -437,7 +432,7 @@ export function openPrintableReport(incident, sightings, municipalityInfo = null
       <thead><tr><th>Indicatiu</th><th>Rol</th><th>Estat</th><th>Origen UTM 31T</th><th>Rumb UTM</th><th>Residu</th><th>Hora</th></tr></thead>
       <tbody>${rowsHtml}</tbody>
     </table>
-    <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v2.7.0 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
+    <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v2.7.1 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
     <script>window.print();</script>
   </body></html>`);
   win.document.close();
