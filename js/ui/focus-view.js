@@ -1,0 +1,196 @@
+/**
+ * @fileoverview Visor directe de focus triangulat sobre cartografia oficial ICGC (Topogràfic i Ortofoto).
+ * S'obre sense iniciar sessió mitjançant paràmetres d'URL (?focus=lat,lon&r=radi&c=codi),
+ * marcant el punt exacte del focus, el cercle d'incertesa al 95% i la posició GPS de l'equip desplaçat.
+ * @project Guaita31T
+ * @module ui/focus-view
+ * @version 2.8.2
+ * @author Lluís Calsina Pipó - Guaita31T
+ * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
+ * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
+ */
+
+import { latLonToUtm31T, utmDistanceAndBearing, formatUtm31T } from '../core/geo-math.js';
+import { startGpsWatch } from '../hardware/geo-sensor.js';
+import { showToast } from '../app.js';
+
+let focusMap = null;
+let responderMarker = null;
+let responderLine = null;
+
+export function parseFocusFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const raw = params.get('focus');
+  if (!raw) return null;
+
+  const parts = raw.split(',').map((v) => Number(v.trim()));
+  if (parts.length !== 2 || parts.some((n) => Number.isNaN(n))) return null;
+
+  const [lat, lon] = parts;
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+
+  const radiusM = Math.max(0, Number(params.get('r') || 0)) || 0;
+  const code = (params.get('c') || 'FOCUS').slice(0, 40);
+  const muni = (params.get('m') || '').slice(0, 60);
+  const mode = params.get('p') === '1' ? 'preliminary' : 'official';
+
+  return { lat, lon, radiusM, code, muni, mode };
+}
+
+export function renderFocusView(focusData) {
+  const container = document.getElementById('view-focus');
+  if (!container || !focusData) return;
+
+  const { lat, lon, radiusM, code, muni, mode } = focusData;
+  const utm = latLonToUtm31T(lat, lon);
+  const utmText = formatUtm31T(utm.utmX, utm.utmY);
+  const isPrelim = mode === 'preliminary';
+
+  const gMapsDir = `https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(6)},${lon.toFixed(6)}`;
+  const geoUri = `geo:${lat.toFixed(6)},${lon.toFixed(6)}?q=${lat.toFixed(6)},${lon.toFixed(6)}(${encodeURIComponent(code)})`;
+  const vissirUrl = `https://visors.icgc.cat/vissir/#loc=17.50/${lat.toFixed(6)}/${lon.toFixed(6)}`;
+
+  container.innerHTML = `
+    <div class="focus-layout">
+      <div class="focus-bar">
+        <div class="focus-bar-info">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="font-size:1rem;">${code}</strong>
+            <span class="pill ${isPrelim ? 'pill-warn' : 'pill-official'}">${isPrelim ? 'Preliminar' : 'Focus Oficial'}</span>
+            ${muni ? `<span style="font-size:0.82rem;color:var(--forest-green);font-weight:700;">${muni}</span>` : ''}
+          </div>
+          <div class="focus-utm-line">
+            ETRS89 <strong>${utmText}</strong>${radiusM > 0 ? ` · Incertesa ±${Math.round(radiusM)} m` : ''} · WGS84 ${lat.toFixed(5)}, ${lon.toFixed(5)}
+          </div>
+          <div id="focus-gps-dist" class="focus-gps-dist hidden"></div>
+        </div>
+        <div class="focus-bar-actions">
+          <button id="focus-btn-gps" type="button" class="btn btn-forest btn-sm">La meva posició (GPS)</button>
+          <a href="${gMapsDir}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">Ruta Google Maps</a>
+          <a href="${geoUri}" class="btn btn-amber btn-sm" title="Obrir punt a OsmAnd, OruxMaps o app GPS del mòbil">App GPS (OsmAnd)</a>
+          <a href="${vissirUrl}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">VISSIR ICGC</a>
+          <button id="focus-btn-copy" type="button" class="btn btn-secondary btn-sm">Copiar UTM</button>
+        </div>
+      </div>
+
+      <div class="focus-map-wrap">
+        <div class="map-toolbar">
+          <button class="btn btn-secondary btn-sm" data-focus-layer="icgc_topo">ICGC Topogràfic</button>
+          <button class="btn btn-secondary btn-sm" data-focus-layer="icgc_orto">ICGC Ortofoto</button>
+          <button class="btn btn-secondary btn-sm" data-focus-layer="osm">OSM</button>
+        </div>
+        <div id="focus-map-canvas"></div>
+      </div>
+    </div>
+  `;
+
+  if (focusMap) {
+    focusMap.remove();
+    focusMap = null;
+  }
+
+  const mapEl = document.getElementById('focus-map-canvas');
+  if (!mapEl || typeof L === 'undefined') return;
+
+  focusMap = L.map(mapEl, { zoomControl: true }).setView([lat, lon], 16);
+
+  const layers = {
+    icgc_topo: L.tileLayer(
+      'https://geoserveis.icgc.cat/icc_mapesmultibase/noutm/wmts/topo/GRID3857/{z}/{x}/{y}.png',
+      { maxZoom: 18, attribution: '© Institut Cartogràfic i Geològic de Catalunya (ICGC)' }
+    ),
+    icgc_orto: L.tileLayer(
+      'https://geoserveis.icgc.cat/icc_mapesmultibase/noutm/wmts/orto/GRID3857/{z}/{x}/{y}.png',
+      { maxZoom: 18, attribution: '© ICGC Ortofoto' }
+    ),
+    osm: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '© OpenStreetMap'
+    })
+  };
+  layers.icgc_topo.addTo(focusMap);
+
+  const strokeColor = isPrelim ? '#D97706' : '#C8102E';
+
+  if (radiusM > 0) {
+    L.circle([lat, lon], {
+      radius: radiusM,
+      color: strokeColor,
+      weight: 2.2,
+      dashArray: isPrelim ? '8 6' : null,
+      fillColor: strokeColor,
+      fillOpacity: 0.2
+    }).addTo(focusMap);
+  }
+
+  const pinIcon = L.divIcon({
+    className: 'focus-pin-wrap',
+    html: `<div class="focus-pin-dot" style="background:${strokeColor};"></div><div class="focus-pin-pulse" style="border-color:${strokeColor};"></div>`,
+    iconSize: [28, 28],
+    iconAnchor: [14, 14]
+  });
+
+  L.marker([lat, lon], { icon: pinIcon })
+    .addTo(focusMap)
+    .bindPopup(
+      `<strong>${code}</strong>${muni ? ` · ${muni}` : ''}<br><strong>${utmText}</strong>${radiusM > 0 ? `<br>Incertesa 95%: ±${Math.round(radiusM)} m` : ''}`
+    )
+    .openPopup();
+
+  container.querySelectorAll('[data-focus-layer]').forEach((btn) => {
+    btn.onclick = () => {
+      const key = btn.dataset.focusLayer;
+      if (!layers[key]) return;
+      Object.values(layers).forEach((l) => focusMap.removeLayer(l));
+      layers[key].addTo(focusMap);
+    };
+  });
+
+  document.getElementById('focus-btn-copy').onclick = async () => {
+    await navigator.clipboard?.writeText(`ETRS89 ${utmText}`).catch(() => {});
+    showToast('Coordenades ETRS89 UTM 31T copiades.');
+  };
+
+  document.getElementById('focus-btn-gps').onclick = async () => {
+    try {
+      const fix = await startGpsWatch();
+      const { distanceM, bearingDeg } = utmDistanceAndBearing(fix.utmX, fix.utmY, utm.utmX, utm.utmY);
+      const distEl = document.getElementById('focus-gps-dist');
+      if (distEl) {
+        distEl.textContent = `Distància en línia recta al focus: ${(distanceM / 1000).toFixed(2)} km · Rumb ${bearingDeg.toFixed(0)}° UTM (±${fix.accuracyM} m GPS)`;
+        distEl.classList.remove('hidden');
+      }
+
+      if (responderMarker) focusMap.removeLayer(responderMarker);
+      if (responderLine) focusMap.removeLayer(responderLine);
+
+      responderMarker = L.circleMarker([fix.lat, fix.lon], {
+        radius: 7,
+        color: '#FFFFFF',
+        weight: 2.5,
+        fillColor: '#2563EB',
+        fillOpacity: 1
+      })
+        .bindPopup(`<strong>La teva posició</strong><br>${formatUtm31T(fix.utmX, fix.utmY)}`)
+        .addTo(focusMap);
+
+      responderLine = L.polyline(
+        [
+          [fix.lat, fix.lon],
+          [lat, lon]
+        ],
+        { color: '#2563EB', weight: 2, dashArray: '6 6', opacity: 0.85 }
+      ).addTo(focusMap);
+
+      focusMap.fitBounds(
+        [
+          [fix.lat, fix.lon],
+          [lat, lon]
+        ],
+        { padding: [50, 50], maxZoom: 16 }
+      );
+    } catch (err) {
+      showToast(err.message);
+    }
+  };
+}

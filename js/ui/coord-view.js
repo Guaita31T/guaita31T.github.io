@@ -5,7 +5,7 @@
  * safata intel·ligent, suggeriment de torres per ràdio, KML/GeoJSON i auditoria forense.
  * @project Guaita31T
  * @module ui/coord-view
- * @version 2.8.0
+ * @version 2.8.2
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -110,7 +110,12 @@ function openEmergencyDispatchModal(inc, sightings, municipalityInfo) {
   }
 
   const msg = buildEmergencyDispatchMessage(inc, municipalityInfo);
-  const links = buildMapLinks(inc.calc_lat, inc.calc_lon, inc.calc_utm_x, inc.calc_utm_y);
+  const links = buildMapLinks(inc.calc_lat, inc.calc_lon, inc.calc_utm_x, inc.calc_utm_y, {
+    code: inc.code,
+    radiusM: inc.uncertainty_radius_m,
+    municipality: (typeof municipalityInfo !== 'undefined' ? municipalityInfo?.municipality : getCachedMunicipality(inc.calc_utm_x, inc.calc_utm_y)?.municipality) || '',
+    isPreliminary: Boolean(inc.triangulation?.isPreliminary)
+  });
   const waUrl = `https://wa.me/?text=${encodeURIComponent(msg)}`;
   const canWebShare = typeof navigator.share === 'function';
 
@@ -136,7 +141,7 @@ function openEmergencyDispatchModal(inc, sightings, municipalityInfo) {
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:10px;">
         <a href="${links.googleMapsDir}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" style="flex:1;">Obrir ruta Google Maps</a>
-        <a href="${links.icgcVissir}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" style="flex:1;">Obrir topogràfic ICGC</a>
+        <a href="${links.icgcFocusMap}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" style="flex:1;">Obrir topogràfic ICGC (punt exacte)</a>
       </div>
     </div>
   `;
@@ -530,7 +535,12 @@ function renderDetailPanel(inc, sightings) {
   }
 
   const tri = inc.triangulation || {};
-  const links = buildMapLinks(inc.calc_lat, inc.calc_lon, inc.calc_utm_x, inc.calc_utm_y);
+  const links = buildMapLinks(inc.calc_lat, inc.calc_lon, inc.calc_utm_x, inc.calc_utm_y, {
+    code: inc.code,
+    radiusM: inc.uncertainty_radius_m,
+    municipality: (typeof municipalityInfo !== 'undefined' ? municipalityInfo?.municipality : getCachedMunicipality(inc.calc_utm_x, inc.calc_utm_y)?.municipality) || '',
+    isPreliminary: Boolean(inc.triangulation?.isPreliminary)
+  });
   const radioSuggest = suggestConfirmationTowers(inc, TOWERS_CATALOG, sightings, 2);
   let muniInfo = tri.converged ? getCachedMunicipality(inc.calc_utm_x, inc.calc_utm_y) : null;
 
@@ -657,7 +667,7 @@ function renderDetailPanel(inc, sightings) {
 
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;">
         <button id="exp-radio" class="btn btn-secondary btn-sm">Copiar Ràdio</button>
-        ${tri.converged ? `<a class="btn btn-forest btn-sm" href="${links.icgcVissir}" target="_blank" rel="noopener">ICGC</a>` : ''}
+        ${tri.converged ? `<a class="btn btn-forest btn-sm" href="${links.icgcFocusMap}" target="_blank" rel="noopener" title="Obrir topogràfic ICGC amb punt exacte i cercle d'incertesa">ICGC Punt</a>` : ''}
         ${tri.converged ? `<a class="btn btn-secondary btn-sm" href="${links.googleMapsDir}" target="_blank" rel="noopener">Ruta Maps</a>` : ''}
         ${tri.converged ? `<button id="exp-gpx" class="btn btn-secondary btn-sm" title="Obrir a OsmAnd / Garmin">GPX</button>` : ''}
         <button id="exp-kml" class="btn btn-secondary btn-sm" title="Obrir a Google Earth o QGIS">KML</button>

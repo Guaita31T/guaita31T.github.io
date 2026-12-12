@@ -3,7 +3,7 @@
  * accés diferenciat Coordinació vs Vigilant / Agent, Mode Dia/Nit, avís acústic i offline.
  * @project Guaita31T
  * @module app
- * @version 2.5.0
+ * @version 2.8.2
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -20,6 +20,7 @@ import { openAuthModal } from './ui/auth-modal.js';
 import { renderCoordView } from './ui/coord-view.js';
 import { renderFieldView } from './ui/field-view.js';
 import { renderCitizenView } from './ui/citizen-view.js';
+import { parseFocusFromUrl, renderFocusView } from './ui/focus-view.js';
 
 export function showToast(message) {
   const host = document.getElementById('toast-container');
@@ -179,6 +180,30 @@ async function bootstrap() {
     }
     renderActiveView();
   });
+
+  // Mode Visor directe de Focus ICGC (?focus=lat,lon) sense requerir autenticació
+  const focusPayload = parseFocusFromUrl();
+  if (focusPayload) {
+    const savedTheme = await offlineStorage.getMeta('theme');
+    if (savedTheme) applyTheme(savedTheme);
+    updateNetworkIndicators();
+    document.getElementById('role-tabs')?.classList.add('hidden');
+    document.getElementById('btn-login-agent')?.classList.add('hidden');
+    document.getElementById('btn-login-coord')?.classList.add('hidden');
+    const userBtn = document.getElementById('auth-user-btn');
+    if (userBtn) {
+      userBtn.classList.remove('hidden');
+      userBtn.textContent = 'Obrir App';
+      userBtn.onclick = () => {
+        window.location.href = `${window.location.origin}${window.location.pathname}`;
+      };
+    }
+    document.querySelectorAll('.view-panel').forEach((sec) => {
+      sec.classList.toggle('active', sec.id === 'view-focus');
+    });
+    renderFocusView(focusPayload);
+    return;
+  }
 
   await syncService.bootstrap();
   await audioAlert.loadPreference();

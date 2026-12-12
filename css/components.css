@@ -668,3 +668,76 @@ input, select, textarea {
   color: var(--text-muted);
   font-weight: 600;
 }
+
+/* Visor directe de Focus ICGC (?focus=lat,lon) v2.8.2 */
+.focus-layout {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 60px);
+}
+.focus-bar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 10px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.focus-bar-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.focus-utm-line {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+  color: var(--text);
+}
+.focus-gps-dist {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #2563EB;
+}
+.focus-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.focus-map-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 360px;
+}
+#focus-map-canvas {
+  width: 100%;
+  height: 100%;
+}
+.focus-pin-wrap {
+  position: relative;
+}
+.focus-pin-dot {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 3px solid #FFFFFF;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+@keyframes focusPulse {
+  0% { transform: scale(0.7); opacity: 0.95; }
+  100% { transform: scale(1.9); opacity: 0; }
+}
+.focus-pin-pulse {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 3px solid #C8102E;
+  animation: focusPulse 1.6s ease-out infinite;
+}

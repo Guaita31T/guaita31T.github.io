@@ -4,7 +4,7 @@
  * GPX 1.1 (OsmAnd/Garmin), KML (Google Earth/QGIS), GeoJSON, JSON, CSV i informe imprimible.
  * @project Guaita31T
  * @module services/export-service
- * @version 2.8.1
+ * @version 2.8.2
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -28,12 +28,25 @@ function escapeXml(str = '') {
     .replace(/'/g, '&apos;');
 }
 
-export function buildMapLinks(lat, lon, utmX, utmY) {
-  if (lat == null || lon == null) return { googleMaps: '', googleMapsDir: '', icgcVissir: '' };
+export function buildMapLinks(lat, lon, utmX, utmY, meta = {}) {
+  if (lat == null || lon == null) {
+    return { googleMaps: '', googleMapsDir: '', icgcFocusMap: '', icgcVissir: '', geoUri: '' };
+  }
   const googleMaps = `https://www.google.com/maps?q=${lat.toFixed(6)},${lon.toFixed(6)}`;
   const googleMapsDir = `https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(6)},${lon.toFixed(6)}`;
-  const icgcVissir = `https://visors.icgc.cat/vissir/#loc=15.50/${lat.toFixed(6)}/${lon.toFixed(6)}`;
-  return { googleMaps, googleMapsDir, icgcVissir };
+  const icgcVissir = `https://visors.icgc.cat/vissir/#loc=17.50/${lat.toFixed(6)}/${lon.toFixed(6)}`;
+  const geoUri = `geo:${lat.toFixed(6)},${lon.toFixed(6)}?q=${lat.toFixed(6)},${lon.toFixed(6)}(${encodeURIComponent(meta.code || 'Focus')})`;
+
+  const baseUrl = `${window.location.origin}${window.location.pathname}`;
+  const qs = new URLSearchParams();
+  qs.set('focus', `${lat.toFixed(6)},${lon.toFixed(6)}`);
+  if (meta.radiusM) qs.set('r', String(Math.round(meta.radiusM)));
+  if (meta.code) qs.set('c', meta.code);
+  if (meta.municipality) qs.set('m', meta.municipality);
+  if (meta.isPreliminary) qs.set('p', '1');
+  const icgcFocusMap = `${baseUrl}?${qs.toString()}`;
+
+  return { googleMaps, googleMapsDir, icgcFocusMap, icgcVissir, geoUri };
 }
 
 /**
@@ -44,7 +57,12 @@ export function buildEmergencyDispatchMessage(incident, municipalityInfo = null)
   const tri = incident.triangulation || {};
   if (!tri.converged) return '';
 
-  const links = buildMapLinks(incident.calc_lat, incident.calc_lon, incident.calc_utm_x, incident.calc_utm_y);
+  const links = buildMapLinks(incident.calc_lat, incident.calc_lon, incident.calc_utm_x, incident.calc_utm_y, {
+    code: incident.code,
+    radiusM: incident.uncertainty_radius_m,
+    municipality: municipalityInfo?.municipality || '',
+    isPreliminary: Boolean(tri.isPreliminary)
+  });
   const modeLabel = tri.isPreliminary
     ? 'TRIANGULACIÓ PRELIMINAR (NO CONFIRMADA)'
     : 'TRIANGULACIÓ OFICIAL';
@@ -66,7 +84,7 @@ export function buildEmergencyDispatchMessage(incident, municipalityInfo = null)
     `*ETRS89 UTM 31T:* ${formatUtm31T(incident.calc_utm_x, incident.calc_utm_y)} (±${incident.uncertainty_radius_m} m)`,
     `*WGS84:* ${incident.calc_lat.toFixed(5)}, ${incident.calc_lon.toFixed(5)}`,
     `*Ruta carretera (Google Maps):* ${links.googleMapsDir}`,
-    `*Pistes forestals (ICGC):* ${links.icgcVissir}`
+    `*Mapa topogràfic ICGC (punt exacte):* ${links.icgcFocusMap}`
   );
 
   if (incident.assigned_unit) {
@@ -84,7 +102,12 @@ export function buildRadioWhatsAppSummary(incident, sightings, municipalityInfo 
       ? 'TRIANGULACIÓ OFICIAL'
       : 'SENSE INTERSECCIÓ';
 
-  const links = buildMapLinks(incident.calc_lat, incident.calc_lon, incident.calc_utm_x, incident.calc_utm_y);
+  const links = buildMapLinks(incident.calc_lat, incident.calc_lon, incident.calc_utm_x, incident.calc_utm_y, {
+    code: incident.code,
+    radiusM: incident.uncertainty_radius_m,
+    municipality: municipalityInfo?.municipality || '',
+    isPreliminary: Boolean(tri.isPreliminary)
+  });
   const lines = [
     `*GUAITA31T · ${incident.code}*`,
     `*Incident:* ${incident.title}`,
@@ -100,7 +123,7 @@ export function buildRadioWhatsAppSummary(incident, sightings, municipalityInfo 
       `*WGS84:* ${incident.calc_lat.toFixed(5)}, ${incident.calc_lon.toFixed(5)}`,
       `*Incertesa (95%):* ±${incident.uncertainty_radius_m} m | *Angle tall:* ${incident.max_cut_angle_deg.toFixed(1)}°${incident.gdop_warning ? ' [ALERTA GDOP]' : ''}`,
       `*Ruta Google Maps:* ${links.googleMapsDir}`,
-      `*ICGC Vissir:* ${links.icgcVissir}`
+      `*Topogràfic ICGC (punt exacte):* ${links.icgcFocusMap}`
     );
   }
 
@@ -159,7 +182,7 @@ export function exportIncidentGpx(incident, sightings, municipalityInfo = null) 
   }
 
   const gpx = `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Guaita31T v2.8.1" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="Guaita31T v2.8.2" xmlns="http://www.topografix.com/GPX/1/1">
   <metadata>
     <name>${escapeXml(`Guaita31T · ${incident.code}`)}</name>
     <time>${new Date().toISOString()}</time>
@@ -173,7 +196,7 @@ ${waypoints.join('\n')}
 export function exportIncidentJson(incident, sightings) {
   const payload = {
     exported_at: new Date().toISOString(),
-    system: 'Guaita31T v2.8.1',
+    system: 'Guaita31T v2.8.2',
     crs: 'ETRS89 / UTM zone 31N (EPSG:25831)',
     incident,
     sightings
@@ -359,7 +382,7 @@ export function exportIncidentKml(incident, sightings, municipalityInfo = null) 
 <kml xmlns="http://www.opengis.net/kml/2.2">
   <Document>
     <name>${escapeXml(`Guaita31T · ${incident.code} · ${incident.title}`)}</name>
-    <description>${escapeXml('Exportació cartogràfica generada per Guaita31T v2.8.1 (ETRS89 UTM 31T)')}</description>
+    <description>${escapeXml('Exportació cartogràfica generada per Guaita31T v2.8.2 (ETRS89 UTM 31T)')}</description>
     <Style id="style-official">
       <LineStyle><color>ff2e10c8</color><width>3</width></LineStyle>
       <PolyStyle><color>442e10c8</color></PolyStyle>
@@ -386,7 +409,12 @@ export function exportIncidentKml(incident, sightings, municipalityInfo = null) 
 
 export function openPrintableReport(incident, sightings, municipalityInfo = null) {
   const tri = incident.triangulation || {};
-  const links = buildMapLinks(incident.calc_lat, incident.calc_lon, incident.calc_utm_x, incident.calc_utm_y);
+  const links = buildMapLinks(incident.calc_lat, incident.calc_lon, incident.calc_utm_x, incident.calc_utm_y, {
+    code: incident.code,
+    radiusM: incident.uncertainty_radius_m,
+    municipality: municipalityInfo?.municipality || '',
+    isPreliminary: Boolean(tri.isPreliminary)
+  });
   const win = window.open('', '_blank', 'width=900,height=700');
   if (!win) return;
 
@@ -427,12 +455,12 @@ export function openPrintableReport(incident, sightings, municipalityInfo = null
       <div><strong>Incertesa (95%) / Tall:</strong> ${tri.converged ? `±${incident.uncertainty_radius_m} m · ${incident.max_cut_angle_deg.toFixed(1)}°` : 'Sense intersecció'}</div>
     </div>
     <p><strong>Observacions:</strong> ${incident.notes || 'Sense observacions.'}</p>
-    ${tri.converged ? `<p><strong>Enllaços:</strong> <a href="${links.icgcVissir}">ICGC Vissir</a> · <a href="${links.googleMapsDir}">Ruta Google Maps</a></p>` : ''}
+    ${tri.converged ? `<p><strong>Enllaços:</strong> <a href="${links.icgcFocusMap}">Topogràfic ICGC (punt exacte)</a> · <a href="${links.googleMapsDir}">Ruta Google Maps</a></p>` : ''}
     <table>
       <thead><tr><th>Indicatiu</th><th>Rol</th><th>Estat</th><th>Origen UTM 31T</th><th>Rumb UTM</th><th>Residu</th><th>Hora</th></tr></thead>
       <tbody>${rowsHtml}</tbody>
     </table>
-    <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v2.8.1 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
+    <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v2.8.2 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
     <script>window.print();</script>
   </body></html>`);
   win.document.close();
