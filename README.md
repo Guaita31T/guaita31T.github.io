@@ -1,4 +1,4 @@
-# 🔥 Guaita31T (v2.1.1)
+#  Guaita31T (v2.1.1)
 
 **Aplicació Web Progressiva (PWA) per a la triangulació col·laborativa en temps real de columnes de fum i detecció primerenca d'incendis forestals en coordenades oficials ETRS89 UTM Fus 31T.**
 
@@ -6,7 +6,7 @@ Dissenyada específicament per al protocol operatiu del **Programa de Vigilànci
 
 ---
 
-## 🚀 Funcionalitats principals
+##  Funcionalitats principals
 
 ### 1. Arquitectura Multi-Rol
 * **Coordinació / Sala de Control (CeCor / Tècnics PVI):** Tauler cartogràfic en temps real, filtratge per sector i comarca, validació/descart/reponderació de visuals, agrupació d'entrades pendents, gestió d'estats d'incident i exportació immediata (text estructurat per ràdio/WhatsApp, enllaços directes a ICGC Vissir i Google Maps, CSV, JSON i informe imprimible).
@@ -33,7 +33,7 @@ Dissenyada específicament per al protocol operatiu del **Programa de Vigilànci
 
 ---
 
-## 🛠️ Desplegament i ús
+## Desplegament i ús
 
 ### A. Mode Simulador DIBA (sense servidor)
 Si `js/config/supabase-config.js` té `url` i `anonKey` buits, la PWA arrenca automàticament en **Mode Simulador** amb 3 escenaris precàrregats de la província de Barcelona i sincronització entre pestanyes via `BroadcastChannel`.
