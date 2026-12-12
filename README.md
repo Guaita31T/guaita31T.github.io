@@ -1,4 +1,4 @@
-# 🔥 Guaita31T (v2.2.0)
+#  Guaita31T (v2.2.0)
 
 **Aplicació Web Progressiva (PWA) per a la triangulació col·laborativa en temps real de columnes de fum i detecció primerenca d'incendis forestals en coordenades oficials ETRS89 UTM Fus 31T.**
 
@@ -6,7 +6,7 @@ Dissenyada específicament per al protocol operatiu del **Programa de Vigilànci
 
 ---
 
-## 🚀 Funcionalitats principals
+##  Funcionalitats principals
 
 ### 1. Control d'Accés per Rols (RBAC UI + Seguretat RLS)
 En mode producció (Supabase), l'aplicació adapta automàticament les vistes permeses segons la sessió iniciada:
@@ -34,7 +34,7 @@ En mode producció (Supabase), l'aplicació adapta automàticament les vistes pe
 
 ---
 
-## 🛠️ Desplegament i ús
+##  Desplegament i ús
 
 ### A. Mode Producció en Temps Real (Supabase + PostGIS + RLS)
 1. Executa `supabase/01_schema_rls_realtime.sql` a **SQL Editor** de Supabase.
