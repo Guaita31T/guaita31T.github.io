@@ -4,7 +4,7 @@
  * i enviament directe a la safata d'entrada de Sala de Control (l'agrupació la fa Coordinació).
  * @project Guaita31T
  * @module ui/field-view
- * @version 2.3.0
+ * @version 2.7.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -23,6 +23,7 @@ import { compassHud } from '../hardware/compass-hud.js';
 import { syncService } from '../services/sync-service.js';
 import { authService } from '../services/auth-service.js';
 import { openAuthModal } from './auth-modal.js';
+import { showSubmissionConfirmation } from './confirm-overlay.js';
 import { showToast } from '../app.js';
 
 let initialized = false;
@@ -153,7 +154,7 @@ export function renderFieldView() {
         ${draft.photoData ? `<img class="photo-thumb" style="margin-top:10px;" src="${draft.photoData}" alt="Captura HUD" />` : ''}
 
         <details class="manual-details">
-          <summary>Introducció manual de rumb (alidada de torre o sense càmera)</summary>
+          <summary>Tens brúixola física o alidada? Introdueix els graus manualment</summary>
           <label class="field-lbl" style="margin-top:8px;">Azimut magnètic (0–359.9°)
             <input id="f-az-input" type="number" min="0" max="359.9" step="0.5" value="${draft.azimuthMag ?? ''}" placeholder="Ex. 225.0" />
           </label>
@@ -346,16 +347,37 @@ function bindFieldEvents(container) {
         photo_data: draft.photoData
       });
 
+      const sentCallsign = state.fieldProfile.callsign;
+      const sentUtm = formatUtm31T(
+        state.fieldProfile.towerId ? draft.originUtmX : utmCheck.utmX,
+        state.fieldProfile.towerId ? draft.originUtmY : utmCheck.utmY
+      );
+      const sentBearing = `${gridDeg.toFixed(1)}° UTM (${draft.azimuthMag.toFixed(1)}° MAG)`;
+      const sentTime = new Date().toLocaleTimeString('ca-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      const isOffline = !state.online;
+
       draft.azimuthMag = null;
       draft.pitchDeg = null;
       draft.photoData = null;
       draft.cant.alineacions = '';
       notifyState('field_sighting_sent');
-      showToast(
-        state.online
-          ? 'Visual enviada a la safata de Sala de Control.'
-          : 'Visual desada a la cua offline.'
-      );
+
+      showSubmissionConfirmation({
+        title: isOffline ? 'Visual desada a la cua offline' : 'Visual enviada correctament',
+        subtitle: isOffline
+          ? 'Sense cobertura mòbil. Es sincronitzarà automàticament amb Sala de Control en recuperar senyal.'
+          : 'La visual ja ha entrat a la safata de Sala de Control per a la seva triangulació.',
+        isOffline,
+        details: [
+          ['Indicatiu', sentCallsign],
+          ['Hora', sentTime],
+          ['Posició', sentUtm],
+          ['Rumb enviat', sentBearing]
+        ],
+        primaryLabel: 'Capturar una altra visual',
+        showEmergency112: false,
+        onPrimary: () => renderFieldView()
+      });
     } catch (err) {
       showToast(`Error enviant visual: ${err.message}`);
     }

@@ -425,3 +425,192 @@ input, select, textarea {
   margin-top: 6px;
   font-weight: 600;
 }
+
+/* Wizard pantalla per pantalla (Ciutadà v2.7.0) */
+.wizard-stepper {
+  list-style: none;
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.wizard-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+.wizard-dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  display: grid;
+  place-items: center;
+  font-weight: 900;
+  font-size: 0.84rem;
+}
+.wizard-step.active { color: var(--brand-red); }
+.wizard-step.active .wizard-dot { background: var(--brand-red); border-color: var(--brand-red); color: #FFFFFF; }
+.wizard-step.done { color: var(--forest-green); }
+.wizard-step.done .wizard-dot { background: var(--forest-green); border-color: var(--forest-green); color: #FFFFFF; }
+
+.wizard-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 20px 18px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.wizard-kicker {
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--brand-red);
+}
+.wizard-title {
+  margin: 0;
+  font-size: 1.35rem;
+  line-height: 1.2;
+}
+.wizard-desc {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+.btn-xl {
+  padding: 16px 18px;
+  font-size: 1.04rem;
+  width: 100%;
+  border-radius: 10px;
+}
+.wizard-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.wizard-divider::before,
+.wizard-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.compass-manual-box {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.compass-manual-row {
+  display: flex;
+  gap: 8px;
+}
+.compass-manual-row input {
+  flex: 1;
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+/* Pantalla completa de confirmació d'enviament */
+.confirm-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 3500;
+  background: var(--bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  overflow-y: auto;
+}
+.confirm-screen-inner {
+  width: 100%;
+  max-width: 460px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 16px;
+  padding: 28px 22px;
+  box-shadow: var(--shadow);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+.confirm-icon {
+  color: var(--forest-green);
+  background: var(--forest-green-soft);
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.confirm-icon.is-offline {
+  color: var(--amber);
+  background: var(--amber-soft);
+}
+.confirm-title {
+  margin: 0;
+  font-size: 1.45rem;
+  line-height: 1.2;
+}
+.confirm-subtitle {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+.confirm-summary {
+  width: 100%;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  text-align: left;
+  font-size: 0.84rem;
+}
+.confirm-summary-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 6px;
+}
+.confirm-summary-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+.confirm-summary-row span { color: var(--text-muted); }
+.confirm-question {
+  font-size: 0.95rem;
+  font-weight: 800;
+  margin-top: 4px;
+}
+.confirm-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}

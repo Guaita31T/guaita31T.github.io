@@ -1,9 +1,10 @@
 /**
- * @fileoverview Interfície ciutadana institucional en 3 passos: disseny net sense emojis,
- * avís prioritari del 112, ubicació GPS, captura amb càmera HUD i control anti-spam.
+ * @fileoverview Interfície ciutadana guiada pantalla per pantalla (Pas 1: Ubicació GPS,
+ * Pas 2: Càmera HUD o graus de brúixola física, Pas 3: Confirmar i enviar) amb pantalla
+ * completa de confirmació i accés prioritari al 112.
  * @project Guaita31T
  * @module ui/citizen-view
- * @version 2.4.0
+ * @version 2.7.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -14,161 +15,264 @@ import { magneticToGridAzimuth, formatUtm31T, latLonToUtm31T } from '../core/geo
 import { startGpsWatch } from '../hardware/geo-sensor.js';
 import { compassHud } from '../hardware/compass-hud.js';
 import { syncService } from '../services/sync-service.js';
+import { showSubmissionConfirmation } from './confirm-overlay.js';
 import { showToast } from '../app.js';
 
 const RATE_LIMIT_MS = 60000;
 const LAST_SEND_KEY = 'guaita31t_citizen_last_send';
 
 const ICON_PHONE = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>`;
-const ICON_PIN = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>`;
-const ICON_CAMERA = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>`;
-const ICON_SEND = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>`;
+const ICON_PIN = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>`;
+const ICON_CAMERA = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>`;
+const ICON_SEND = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>`;
 
 const cDraft = {
+  step: 1, // 1: Ubicació, 2: Direcció/Graus, 3: Confirmar i enviar
   gpsReady: false,
   bearingCaptured: false,
+  bearingSource: 'camera', // 'camera' | 'compass'
   lat: 41.395,
   lon: 1.945,
   utmX: 411800,
   utmY: 4583100,
   acc: 20,
-  magDeg: 245,
+  magDeg: null,
   photoData: null,
   notes: ''
 };
+
+function resetCitizenWizard() {
+  cDraft.step = 1;
+  cDraft.bearingCaptured = false;
+  cDraft.bearingSource = 'camera';
+  cDraft.magDeg = null;
+  cDraft.photoData = null;
+  cDraft.notes = '';
+}
+
+function renderStepper(currentStep) {
+  const steps = [
+    { num: 1, label: 'Ubicació' },
+    { num: 2, label: 'Direcció' },
+    { num: 3, label: 'Enviar' }
+  ];
+  return `
+    <ol class="wizard-stepper" aria-label="Progrés de l'avís">
+      ${steps
+        .map((s) => {
+          const cls = s.num < currentStep ? 'done' : s.num === currentStep ? 'active' : '';
+          return `
+            <li class="wizard-step ${cls}">
+              <span class="wizard-dot">${s.num}</span>
+              <span class="wizard-lbl">${s.label}</span>
+            </li>`;
+        })
+        .join('')}
+    </ol>`;
+}
 
 export function renderCitizenView() {
   const container = document.getElementById('view-citizen');
   if (!container) return;
 
-  const { gridDeg } = magneticToGridAzimuth(cDraft.magDeg, cDraft.lat, cDraft.lon, state.declinationDeg);
+  const hasValidMag = typeof cDraft.magDeg === 'number' && !Number.isNaN(cDraft.magDeg);
+  const { gridDeg } = hasValidMag
+    ? magneticToGridAzimuth(cDraft.magDeg, cDraft.lat, cDraft.lon, state.declinationDeg)
+    : { gridDeg: 0 };
+
+  let stepBodyHtml = '';
+
+  if (cDraft.step === 1) {
+    stepBodyHtml = `
+      <article class="wizard-card">
+        <div class="wizard-kicker">PAS 1 DE 3</div>
+        <h2 class="wizard-title">Comparteix la teva ubicació</h2>
+        <p class="wizard-desc">
+          Necessitem la teva posició GPS per traçar la direcció cap a la columna de fum. L'enviament és anònim.
+        </p>
+
+        <button id="c-btn-gps" type="button" class="btn btn-forest btn-xl">
+          ${ICON_PIN} ${cDraft.gpsReady ? 'Actualitzar ubicació GPS' : 'Activar ubicació GPS'}
+        </button>
+
+        ${
+          cDraft.gpsReady
+            ? `<div class="citizen-status-line">
+                 Ubicació fixada: <strong>${formatUtm31T(cDraft.utmX, cDraft.utmY)}</strong> (±${cDraft.acc} m)
+               </div>
+               <button id="c-step1-next" type="button" class="btn btn-primary btn-lg">Continuar al pas 2 →</button>`
+            : '<div class="citizen-status-line">Prem el botó superior i accepta el permís d’ubicació al mòbil.</div>'
+        }
+      </article>`;
+  } else if (cDraft.step === 2) {
+    stepBodyHtml = `
+      <article class="wizard-card">
+        <div class="wizard-kicker">PAS 2 DE 3</div>
+        <h2 class="wizard-title">Cap on veus el fum?</h2>
+        <p class="wizard-desc">
+          Obre la càmera del mòbil, apunta amb la creu central cap a la base de la columna de fum i prem capturar.
+        </p>
+
+        <button id="c-btn-hud" type="button" class="btn btn-primary btn-xl">
+          ${ICON_CAMERA} Obrir càmera i apuntar al fum
+        </button>
+
+        <div class="wizard-divider"><span>o si fas servir una brúixola física</span></div>
+
+        <div class="compass-manual-box">
+          <label class="field-lbl" for="c-manual-deg">Introdueix els graus de la brúixola (0–359°)</label>
+          <div class="compass-manual-row">
+            <input id="c-manual-deg" type="number" inputmode="decimal" min="0" max="359" step="1" value="${hasValidMag ? Math.round(cDraft.magDeg) : ''}" placeholder="Ex. 245" />
+            <button id="c-btn-manual-next" type="button" class="btn btn-forest">Continuar →</button>
+          </div>
+        </div>
+
+        <button id="c-step2-back" type="button" class="btn btn-secondary" style="align-self:flex-start;">← Canviar ubicació</button>
+      </article>`;
+  } else {
+    stepBodyHtml = `
+      <article class="wizard-card">
+        <div class="wizard-kicker">PAS 3 DE 3</div>
+        <h2 class="wizard-title">Confirma i envia l'avís</h2>
+        <p class="wizard-desc">
+          Revisa les dades capturades i prem enviar perquè la Sala de Control les verifiqui.
+        </p>
+
+        <div class="confirm-summary" style="margin:0;">
+          <div class="confirm-summary-row">
+            <span>Ubicació (ETRS89 UTM 31T)</span>
+            <strong>${formatUtm31T(cDraft.utmX, cDraft.utmY)}</strong>
+          </div>
+          <div class="confirm-summary-row">
+            <span>Direcció cap al fum</span>
+            <strong>${gridDeg.toFixed(0)}° UTM (${cDraft.magDeg.toFixed(0)}° brúixola)</strong>
+          </div>
+          <div class="confirm-summary-row">
+            <span>Mètode de captura</span>
+            <strong>${cDraft.bearingSource === 'camera' ? 'Càmera HUD' : 'Brúixola física'}</strong>
+          </div>
+        </div>
+
+        ${cDraft.photoData ? `<img class="photo-thumb" src="${cDraft.photoData}" alt="Captura de la columna de fum" />` : ''}
+
+        <label class="field-lbl">Referència breu (opcional)
+          <input id="c-notes" type="text" value="${cDraft.notes}" placeholder="Ex. fum gris darrere la carena" />
+        </label>
+
+        <button id="c-btn-send" type="button" class="btn btn-forest btn-xl">
+          ${ICON_SEND} Enviar avís a Prevenció
+        </button>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <button id="c-step3-back" type="button" class="btn btn-secondary btn-sm">← Repetir direcció</button>
+          <span class="citizen-footnote">Enviament anònim · Pendent de validació tècnica</span>
+        </div>
+      </article>`;
+  }
 
   container.innerHTML = `
     <div class="citizen-shell">
-      <div class="citizen-hero">
-        <div class="citizen-hero-kicker">COL·LABORACIÓ CIUTADANA · DETECCIÓ PRIMERENCA</div>
-        <h2 class="citizen-hero-title">Has vist una columna de fum?</h2>
-        <p class="citizen-hero-desc">
-          Envia la direcció exacta en 3 passos. El teu avís ajudarà els serveis de prevenció a ubicar el focus abans que creixi.
-        </p>
-      </div>
-
       <div class="emergency-card" role="alert">
         <div class="emergency-card-text">
-          <strong>Perill imminent o foc proper a persones o cases?</strong>
-          <span>Aquesta eina és només per a detecció preventiva. En emergències, truca sempre primer al 112.</span>
+          <strong>Perill imminent o foc proper a persones?</strong>
+          <span>En cas d'emergència real, truca sempre primer al 112.</span>
         </div>
-        <a href="tel:112" class="btn btn-emergency">${ICON_PHONE} Trucar al 112</a>
+        <a href="tel:112" class="btn btn-emergency">${ICON_PHONE} 112</a>
       </div>
 
-      <article class="step-card ${cDraft.gpsReady ? 'step-done' : ''}">
-        <div class="step-header">
-          <span class="step-num">1</span>
-          <div class="step-titles">
-            <h3>Comparteix la teva posició</h3>
-            <p>Necessària per calcular la línia cap al fum. Enviament 100% anònim.</p>
-          </div>
-          <span class="pill ${cDraft.gpsReady ? 'pill-official' : 'pill-warn'}">
-            ${cDraft.gpsReady ? 'Fet' : 'Pendent'}
-          </span>
-        </div>
-        <button id="c-btn-gps" type="button" class="btn btn-forest btn-lg">
-          ${ICON_PIN} ${cDraft.gpsReady ? 'Actualitzar ubicació GPS' : 'Autoritzar ubicació GPS'}
-        </button>
-        <div class="citizen-status-line">
-          ${
-            cDraft.gpsReady
-              ? `Posició fixada: <strong>${formatUtm31T(cDraft.utmX, cDraft.utmY)}</strong> (precisió ±${cDraft.acc} m)`
-              : 'Encara no has activat el GPS.'
-          }
-        </div>
-      </article>
-
-      <article class="step-card ${cDraft.bearingCaptured ? 'step-done' : ''}">
-        <div class="step-header">
-          <span class="step-num">2</span>
-          <div class="step-titles">
-            <h3>Apunta cap a la base del fum</h3>
-            <p>Obre la càmera, centra la columna a la retícula i fes la captura.</p>
-          </div>
-          <span class="pill ${cDraft.bearingCaptured ? 'pill-official' : 'pill-warn'}">
-            ${cDraft.bearingCaptured ? `${gridDeg.toFixed(0)}°` : 'Pendent'}
-          </span>
-        </div>
-        <button id="c-btn-hud" type="button" class="btn btn-primary btn-lg">
-          ${ICON_CAMERA} ${cDraft.bearingCaptured ? 'Repetir captura amb càmera' : 'Obrir càmera i apuntar al fum'}
-        </button>
-        ${cDraft.photoData ? `<img class="photo-thumb" style="margin-top:10px;" src="${cDraft.photoData}" alt="Captura de la columna de fum" />` : ''}
-        <details class="manual-details">
-          <summary>Ajust manual de direcció (si ets en un ordinador o sense càmera)</summary>
-          <label class="field-lbl" style="margin-top:8px;">Direcció estimada: <strong>${gridDeg.toFixed(0)}° UTM</strong>
-            <input id="c-az-range" type="range" min="0" max="359" value="${Math.round(cDraft.magDeg)}" />
-          </label>
-        </details>
-      </article>
-
-      <article class="step-card">
-        <div class="step-header">
-          <span class="step-num">3</span>
-          <div class="step-titles">
-            <h3>Envia l'avís a Sala de Control</h3>
-            <p>Els tècnics verificaran la teva visual i la creuaran amb les torres de guaita.</p>
-          </div>
-        </div>
-        <label class="field-lbl" style="margin-bottom:12px;">Referència breu (opcional)
-          <input id="c-notes" type="text" value="${cDraft.notes}" placeholder="Ex. fum gris fosc darrere la carena" />
-        </label>
-        <button id="c-btn-send" type="button" class="btn btn-forest btn-lg">
-          ${ICON_SEND} Enviar avís a Prevenció
-        </button>
-        <p class="citizen-footnote">
-          L'avís entra com a pendent de validació tècnica. No es recull cap dada personal.
-        </p>
-      </article>
+      ${renderStepper(cDraft.step)}
+      ${stepBodyHtml}
     </div>
   `;
 
-  document.getElementById('c-btn-gps').onclick = async () => {
-    try {
-      const fix = await startGpsWatch();
-      cDraft.gpsReady = true;
-      cDraft.lat = fix.lat;
-      cDraft.lon = fix.lon;
-      cDraft.utmX = fix.utmX;
-      cDraft.utmY = fix.utmY;
-      cDraft.acc = fix.accuracyM;
-      renderCitizenView();
-      showToast('Ubicació obtinguda correctament.');
-    } catch (err) {
-      showToast(err.message);
-    }
-  };
+  bindCitizenStepEvents();
+}
 
-  document.getElementById('c-btn-hud').onclick = async () => {
-    const res = await compassHud.openCameraHud({
-      originLat: cDraft.lat,
-      originLon: cDraft.lon,
-      originUtmX: cDraft.utmX,
-      originUtmY: cDraft.utmY,
-      callsign: 'CIUTADA',
-      fallbackMagDeg: cDraft.magDeg
-    });
-    if (res) {
-      cDraft.magDeg = res.magDeg;
-      cDraft.photoData = res.photoData;
+function bindCitizenStepEvents() {
+  if (cDraft.step === 1) {
+    document.getElementById('c-btn-gps').onclick = async () => {
+      const btn = document.getElementById('c-btn-gps');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Obtenint posició GPS...';
+      }
+      try {
+        const fix = await startGpsWatch();
+        cDraft.gpsReady = true;
+        cDraft.lat = fix.lat;
+        cDraft.lon = fix.lon;
+        cDraft.utmX = fix.utmX;
+        cDraft.utmY = fix.utmY;
+        cDraft.acc = fix.accuracyM;
+        cDraft.step = 2;
+        renderCitizenView();
+      } catch (err) {
+        if (btn) btn.disabled = false;
+        renderCitizenView();
+        showToast(err.message);
+      }
+    };
+
+    const nextBtn = document.getElementById('c-step1-next');
+    if (nextBtn) {
+      nextBtn.onclick = () => {
+        cDraft.step = 2;
+        renderCitizenView();
+      };
+    }
+    return;
+  }
+
+  if (cDraft.step === 2) {
+    document.getElementById('c-btn-hud').onclick = async () => {
+      const res = await compassHud.openCameraHud({
+        originLat: cDraft.lat,
+        originLon: cDraft.lon,
+        originUtmX: cDraft.utmX,
+        originUtmY: cDraft.utmY,
+        callsign: 'CIUTADA',
+        fallbackMagDeg: cDraft.magDeg ?? 0
+      });
+      if (res) {
+        cDraft.magDeg = res.magDeg;
+        cDraft.photoData = res.photoData;
+        cDraft.bearingCaptured = true;
+        cDraft.bearingSource = 'camera';
+        cDraft.step = 3;
+        renderCitizenView();
+      }
+    };
+
+    document.getElementById('c-btn-manual-next').onclick = () => {
+      const rawVal = document.getElementById('c-manual-deg').value.trim();
+      const parsed = Number(rawVal);
+      if (rawVal === '' || Number.isNaN(parsed) || parsed < 0 || parsed >= 360) {
+        showToast('Introdueix un valor vàlid entre 0 i 359 graus.');
+        return;
+      }
+      cDraft.magDeg = parsed;
+      cDraft.photoData = null;
       cDraft.bearingCaptured = true;
+      cDraft.bearingSource = 'compass';
+      cDraft.step = 3;
       renderCitizenView();
-    }
-  };
+    };
 
-  document.getElementById('c-az-range').oninput = (e) => {
-    cDraft.magDeg = Number(e.target.value);
-    cDraft.bearingCaptured = true;
-    renderCitizenView();
-  };
+    document.getElementById('c-step2-back').onclick = () => {
+      cDraft.step = 1;
+      renderCitizenView();
+    };
+    return;
+  }
 
+  // Pas 3: Revisió i enviament
   document.getElementById('c-notes').oninput = (e) => {
     cDraft.notes = e.target.value;
+  };
+
+  document.getElementById('c-step3-back').onclick = () => {
+    cDraft.step = 2;
+    renderCitizenView();
   };
 
   document.getElementById('c-btn-send').onclick = async () => {
@@ -179,10 +283,20 @@ export function renderCitizenView() {
       return;
     }
 
-    const utm = latLonToUtm31T(cDraft.lat, cDraft.lon);
-    const { gridDeg, convergenceDeg } = magneticToGridAzimuth(cDraft.magDeg, cDraft.lat, cDraft.lon, state.declinationDeg);
-    const tag = `CIUTADA-${String(Math.floor(100 + Math.random() * 900))}`;
+    const btn = document.getElementById('c-btn-send');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'Enviant avís...';
+    }
 
+    const utm = latLonToUtm31T(cDraft.lat, cDraft.lon);
+    const { gridDeg, convergenceDeg } = magneticToGridAzimuth(
+      cDraft.magDeg,
+      cDraft.lat,
+      cDraft.lon,
+      state.declinationDeg
+    );
+    const tag = `CIUTADA-${String(Math.floor(100 + Math.random() * 900))}`;
     const activeInc = state.incidents.find((i) => i.id === state.selectedIncidentId);
     const targetIncId = syncService.mode === 'simulator' && activeInc ? activeInc.id : null;
 
@@ -207,12 +321,33 @@ export function renderCitizenView() {
       });
 
       localStorage.setItem(LAST_SEND_KEY, String(Date.now()));
-      cDraft.photoData = null;
-      cDraft.notes = '';
-      cDraft.bearingCaptured = false;
+      const sentTime = new Date().toLocaleTimeString('ca-ES', { hour: '2-digit', minute: '2-digit' });
+      const sentUtm = formatUtm31T(utm.utmX, utm.utmY);
+      const sentBearing = `${gridDeg.toFixed(0)}° UTM`;
+      const isOffline = !state.online;
+
+      resetCitizenWizard();
       renderCitizenView();
-      showToast('Avís enviat a Sala de Control. Gràcies per la teva col·laboració.');
+
+      showSubmissionConfirmation({
+        title: isOffline ? 'Avís desat localment' : 'Avís enviat correctament',
+        subtitle: isOffline
+          ? 'No hi ha cobertura ara mateix. S’enviarà automàticament a Sala de Control en recuperar senyal.'
+          : 'Gràcies per la teva col·laboració. La Sala de Control de Prevenció ja ha rebut el rumb per verificar la columna de fum.',
+        isOffline,
+        details: [
+          ['Identificador', tag],
+          ['Hora d’enviament', sentTime],
+          ['Ubicació', sentUtm],
+          ['Direcció enviada', sentBearing]
+        ],
+        primaryLabel: 'Enviar un altre avís',
+        showEmergency112: true,
+        onPrimary: () => renderCitizenView()
+      });
     } catch (err) {
+      if (btn) btn.disabled = false;
+      renderCitizenView();
       showToast(err.message || "Error en enviar l'avís ciutadà.");
     }
   };
