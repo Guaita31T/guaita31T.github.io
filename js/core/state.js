@@ -3,7 +3,7 @@
  * alertes acústiques i càlcul determinista de triangulacions.
  * @project Guaita31T
  * @module core/state
- * @version 2.5.0
+ * @version 2.6.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -22,6 +22,7 @@ export const state = {
   declinationDeg: DEFAULT_DECLINATION_DEG,
   activeSectorFilter: 'ALL',
   activeComarcaFilter: 'ALL',
+  activeStatusScope: 'ACTIVE', // 'ACTIVE' | 'ALL' | 'CLOSED'
   selectedIncidentId: null,
   incidents: [],
   sightings: [],
@@ -96,12 +97,22 @@ export function recomputeAllTriangulations() {
   }
 }
 
+export function isClosedStatus(status) {
+  return status === 'tancat' || status === 'falsa_alarma';
+}
+
 export function getFilteredIncidents() {
   return state.incidents.filter((inc) => {
     if (state.activeSectorFilter !== 'ALL' && inc.sectorId !== state.activeSectorFilter) {
       return false;
     }
     if (state.activeComarcaFilter !== 'ALL' && inc.comarca !== state.activeComarcaFilter) {
+      return false;
+    }
+    if (state.activeStatusScope === 'ACTIVE' && isClosedStatus(inc.status)) {
+      return false;
+    }
+    if (state.activeStatusScope === 'CLOSED' && !isClosedStatus(inc.status)) {
       return false;
     }
     return true;

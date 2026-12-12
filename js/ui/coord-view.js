@@ -1,10 +1,11 @@
 /**
- * @fileoverview Interfície de Sala de Control / Coordinació v2.5.0:
- * filtratge territorial, safata intel·ligent amb associació suggerida i descart individual/massiu,
- * suggeriment de torres per ràdio, exportació KML/GeoJSON/CSV/JSON/Informe i auditoria forense.
+ * @fileoverview Interfície de Sala de Control / Coordinació v2.6.0:
+ * filtratge Actius/Tots/Arxivats, etiquetes ortogràficament netes, coordenades UTM sota cursor,
+ * detecció automàtica de municipi, despatx directe a equips d'emergència (WhatsApp/GPX/ICGC/Maps),
+ * safata intel·ligent, suggeriment de torres per ràdio, KML/GeoJSON i auditoria forense.
  * @project Guaita31T
  * @module ui/coord-view
- * @version 2.5.0
+ * @version 2.6.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -12,6 +13,7 @@
 
 import {
   state,
+  isClosedStatus,
   getFilteredIncidents,
   getIncidentSightings,
   getUnassignedSightings,
@@ -24,14 +26,23 @@ import {
   suggestIncidentMatchForSighting,
   ROLE_PROFILE
 } from '../core/geo-math.js';
+import {
+  INCIDENT_STATUS_OPTIONS,
+  formatIncidentStatus,
+  formatValidationStatus,
+  formatSmokeCantSummary
+} from '../core/labels.js';
 import { SECTORS_CATALOG, TOWERS_CATALOG, getAllComarques } from '../data/towers-catalog.js';
 import { syncService } from '../services/sync-service.js';
 import { authService } from '../services/auth-service.js';
+import { getCachedMunicipality, resolveMunicipality } from '../services/geocoder-service.js';
 import { openAuthModal } from './auth-modal.js';
 import { loadDibaDemoScenarios, injectLiveProfessionalConfirmation } from '../services/simulator.js';
 import {
+  buildEmergencyDispatchMessage,
   buildRadioWhatsAppSummary,
   buildMapLinks,
+  exportIncidentGpx,
   exportIncidentJson,
   exportIncidentCsv,
   exportIncidentKml,
@@ -56,15 +67,19 @@ function formatAuditEntry(entry) {
   let summary = entry.action;
 
   if (entry.action === 'INCIDENT_CREATED') {
-    summary = `Incident creat (${d.code || ''}, estat: ${d.status || 'detectat'})`;
+    summary = `Incident creat (${d.code || ''}, estat: ${formatIncidentStatus(d.status || 'detectat')})`;
   } else if (entry.action === 'INCIDENT_UPDATED') {
     const parts = [];
-    if (d.status_from !== d.status_to) parts.push(`estat ${d.status_from} → ${d.status_to}`);
+    if (d.status_from !== d.status_to) {
+      parts.push(`estat ${formatIncidentStatus(d.status_from)} → ${formatIncidentStatus(d.status_to)}`);
+    }
     if (d.unit_from !== d.unit_to) parts.push(`unitat "${d.unit_to || 'cap'}"`);
     summary = `Incident actualitzat: ${parts.join(', ') || 'dades modificades'}`;
   } else if (entry.action === 'SIGHTING_MODERATED') {
     const parts = [];
-    if (d.validation_from !== d.validation_to) parts.push(`validació ${d.validation_from} → ${d.validation_to}`);
+    if (d.validation_from !== d.validation_to) {
+      parts.push(`validació ${formatValidationStatus(d.validation_from)} → ${formatValidationStatus(d.validation_to)}`);
+    }
     if (d.weight_from !== d.weight_to && d.weight_to != null) parts.push(`pes ×${d.weight_to}`);
     if (d.incident_from !== d.incident_to) parts.push(d.incident_to ? 'agrupada a incident' : 'desassignada');
     if (d.force_include) parts.push('inclusió forçada');
@@ -83,6 +98,79 @@ function formatAuditEntry(entry) {
     </div>`;
 }
 
+function openEmergencyDispatchModal(inc, sightings, municipalityInfo) {
+  let modal = document.getElementById('dispatch-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'dispatch-modal';
+    modal.style.cssText =
+      'position:fixed;inset:0;z-index:2600;background:rgba(15,23,42,0.75);display:grid;place-items:center;padding:16px;';
+    document.body.appendChild(modal);
+  }
+
+  const msg = buildEmergencyDispatchMessage(inc, municipalityInfo);
+  const links = buildMapLinks(inc.calc_lat, inc.calc_lon, inc.calc_utm_x, inc.calc_utm_y);
+  const waUrl = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+  const canWebShare = typeof navigator.share === 'function';
+
+  modal.innerHTML = `
+    <div class="card" style="width:100%;max-width:520px;display:flex;flex-direction:column;gap:12px;">
+      <div class="card-title" style="margin:0;">
+        <span>Enviar ubicació a Equips d'Emergència</span>
+        <button id="dispatch-close" class="btn btn-secondary btn-sm">✕</button>
+      </div>
+
+      <p style="margin:0;font-size:0.82rem;color:var(--text-muted);">
+        Inclou coordenades oficials <strong>ETRS89 UTM 31T</strong> (ràdio RESCAT), ruta per carretera (Google Maps) i pistes forestals (ICGC Vissir).
+      </p>
+
+      <textarea id="dispatch-msg" rows="9" style="width:100%;font-family:ui-monospace,monospace;font-size:0.8rem;line-height:1.4;">${msg}</textarea>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(150px, 1fr));gap:8px;">
+        <a id="dispatch-wa" href="${waUrl}" target="_blank" rel="noopener" class="btn btn-forest">Enviar per WhatsApp</a>
+        ${canWebShare ? '<button id="dispatch-share" type="button" class="btn btn-primary">Compartir (Apps)</button>' : ''}
+        <button id="dispatch-copy" type="button" class="btn btn-secondary">Copiar missatge</button>
+        <button id="dispatch-gpx" type="button" class="btn btn-amber">Descarregar GPX (OsmAnd)</button>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:10px;">
+        <a href="${links.googleMapsDir}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" style="flex:1;">Obrir ruta Google Maps</a>
+        <a href="${links.icgcVissir}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" style="flex:1;">Obrir topogràfic ICGC</a>
+      </div>
+    </div>
+  `;
+
+  modal.classList.remove('hidden');
+  document.getElementById('dispatch-close').onclick = () => modal.classList.add('hidden');
+
+  const msgArea = document.getElementById('dispatch-msg');
+  msgArea.oninput = () => {
+    const waLink = document.getElementById('dispatch-wa');
+    if (waLink) waLink.href = `https://wa.me/?text=${encodeURIComponent(msgArea.value)}`;
+  };
+
+  document.getElementById('dispatch-copy').onclick = async () => {
+    await navigator.clipboard?.writeText(msgArea.value).catch(() => {});
+    showToast("Missatge d'emergències copiat al porta-retalls.");
+  };
+
+  const shareBtn = document.getElementById('dispatch-share');
+  if (shareBtn) {
+    shareBtn.onclick = async () => {
+      try {
+        await navigator.share({ title: `Focus ${inc.code}`, text: msgArea.value });
+      } catch {
+        // Cancel·lat per l'usuari
+      }
+    };
+  }
+
+  document.getElementById('dispatch-gpx').onclick = () => {
+    exportIncidentGpx(inc, sightings, municipalityInfo);
+    showToast(`Fitxer ${inc.code}.gpx descarregat (OsmAnd / Garmin).`);
+  };
+}
+
 function buildShell(container) {
   const isSim = syncService.mode === 'simulator';
   container.innerHTML = `
@@ -90,8 +178,13 @@ function buildShell(container) {
       <aside class="coord-sidebar">
         <div class="card">
           <div class="card-title">
-            <span>Incidents actius</span>
+            <span>Incidents</span>
             <button id="btn-new-incident" class="btn btn-primary btn-sm">+ Nou</button>
+          </div>
+          <div class="scope-tabs" role="tablist" aria-label="Filtre d'estat dels incidents">
+            <button type="button" class="scope-tab active" data-scope="ACTIVE">Actius (<span id="cnt-active">0</span>)</button>
+            <button type="button" class="scope-tab" data-scope="ALL">Tots (<span id="cnt-all">0</span>)</button>
+            <button type="button" class="scope-tab" data-scope="CLOSED">Arxivats (<span id="cnt-closed">0</span>)</button>
           </div>
           <div class="form-grid" style="margin-bottom:8px;">
             <select id="filter-sector" aria-label="Filtrar per sector">
@@ -138,12 +231,20 @@ function buildShell(container) {
           <button id="btn-toggle-radar" class="btn btn-amber btn-sm">Radar Offline SVG</button>
         </div>
         <div id="map-canvas"></div>
+        <div id="map-cursor-utm" class="map-cursor-utm" aria-live="off">ETRS89 31T — Mou el cursor sobre el mapa</div>
         <div id="offline-radar-canvas" class="hidden"></div>
       </div>
 
       <aside class="coord-detail" id="coord-detail-panel"></aside>
     </div>
   `;
+
+  container.querySelectorAll('[data-scope]').forEach((btn) => {
+    btn.onclick = () => {
+      state.activeStatusScope = btn.dataset.scope;
+      notifyState('scope_changed');
+    };
+  });
 
   document.getElementById('filter-sector').onchange = (e) => {
     state.activeSectorFilter = e.target.value;
@@ -167,6 +268,7 @@ function buildShell(container) {
         sectorId: state.activeSectorFilter === 'ALL' ? 'METRO_NORD' : state.activeSectorFilter,
         comarca: state.activeComarcaFilter === 'ALL' ? 'Vallès Occidental' : state.activeComarcaFilter
       });
+      state.activeStatusScope = 'ACTIVE';
       state.selectedIncidentId = inc.id;
       notifyState('incident_created');
       showToast(`Incident ${inc.code} creat.`);
@@ -219,7 +321,7 @@ Quedaran arxivades per auditoria i desapareixeran d'aquesta llista.`
     mapEngine.setRadarMode(!mapEngine.radarMode, inc, sights);
   };
 
-  mapEngine.init('map-canvas', 'offline-radar-canvas');
+  mapEngine.init('map-canvas', 'offline-radar-canvas', 'map-cursor-utm');
   initialized = true;
 }
 
@@ -246,6 +348,20 @@ export function renderCoordView() {
 
   if (!initialized) buildShell(container);
 
+  // Comptadors Actius / Tots / Arxivats
+  const activeCount = state.incidents.filter((i) => !isClosedStatus(i.status)).length;
+  const closedCount = state.incidents.length - activeCount;
+  const elActive = document.getElementById('cnt-active');
+  const elAll = document.getElementById('cnt-all');
+  const elClosed = document.getElementById('cnt-closed');
+  if (elActive) elActive.textContent = String(activeCount);
+  if (elAll) elAll.textContent = String(state.incidents.length);
+  if (elClosed) elClosed.textContent = String(closedCount);
+
+  container.querySelectorAll('[data-scope]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.scope === state.activeStatusScope);
+  });
+
   const incidents = getFilteredIncidents();
   if (!state.selectedIncidentId || !incidents.some((i) => i.id === state.selectedIncidentId)) {
     state.selectedIncidentId = incidents[0]?.id || null;
@@ -267,7 +383,7 @@ export function renderCoordView() {
                 <span class="pill ${badgeClass}">${badgeText}</span>
               </div>
               <div style="font-weight:700;font-size:0.86rem;">${inc.title}</div>
-              <div style="font-size:0.75rem;color:var(--text-muted);">${inc.comarca} · Estat: ${inc.status}</div>
+              <div style="font-size:0.75rem;color:var(--text-muted);">${inc.comarca} · Estat: ${formatIncidentStatus(inc.status)}</div>
             </div>`;
         })
         .join('')
@@ -284,7 +400,7 @@ export function renderCoordView() {
     };
   });
 
-  // 2. Safata de visuals pendents d'agrupar (amb associació suggerida i descart individual/massiu)
+  // 2. Safata de visuals pendents d'agrupar
   const unassigned = getUnassignedSightings();
   document.getElementById('unassigned-count').textContent = String(unassigned.length);
 
@@ -372,6 +488,7 @@ export function renderCoordView() {
           comarca: state.activeComarcaFilter === 'ALL' ? 'Vallès Occidental' : state.activeComarcaFilter
         });
         await syncService.applySightingLocal({ ...s, incident_id: inc.id });
+        state.activeStatusScope = 'ACTIVE';
         state.selectedIncidentId = inc.id;
         notifyState('incident_created_from_sighting');
         showToast(`Incident ${inc.code} creat amb la visual de ${s.observer_callsign}.`);
@@ -414,6 +531,7 @@ function renderDetailPanel(inc, sightings) {
   const tri = inc.triangulation || {};
   const links = buildMapLinks(inc.calc_lat, inc.calc_lon, inc.calc_utm_x, inc.calc_utm_y);
   const radioSuggest = suggestConfirmationTowers(inc, TOWERS_CATALOG, sightings, 2);
+  let muniInfo = tri.converged ? getCachedMunicipality(inc.calc_utm_x, inc.calc_utm_y) : null;
 
   const alertsHtml = [
     tri.isPreliminary
@@ -467,16 +585,28 @@ function renderDetailPanel(inc, sightings) {
     <div class="card">
       <div class="card-title">
         <span>${inc.code}</span>
-        <span class="pill ${tri.isPreliminary ? 'pill-warn' : 'pill-official'}">${tri.isPreliminary ? 'PRELIMINAR' : 'OFICIAL'}</span>
+        <span class="pill ${tri.isPreliminary ? 'pill-warn' : 'pill-official'}">${tri.isPreliminary ? 'Preliminar' : 'Oficial'}</span>
       </div>
       <div style="font-weight:800;margin-bottom:8px;">${inc.title}</div>
 
       <div class="utm-box">${tri.converged ? formatUtm31T(inc.calc_utm_x, inc.calc_utm_y) : 'Sense intersecció calculable'}</div>
       ${
         tri.converged
-          ? `<div style="font-size:0.78rem;color:var(--text-muted);margin:6px 0;">
+          ? `<div id="inc-municipality-line" class="muni-line">
+               ${
+                 muniInfo?.municipality
+                   ? `Terme municipal estimat: <strong>${muniInfo.municipality}</strong>${muniInfo.comarca ? ` (${muniInfo.comarca})` : ''}`
+                   : state.online
+                     ? 'Detectant terme municipal...'
+                     : 'Mode offline (municipi no consultable)'
+               }
+             </div>
+             <div style="font-size:0.78rem;color:var(--text-muted);margin:4px 0 8px 0;">
                Incertesa 95%: <strong>±${inc.uncertainty_radius_m} m</strong> (El·lipse ${inc.error_ellipse.semiMajorM}×${inc.error_ellipse.semiMinorM} m) · Tall: <strong>${inc.max_cut_angle_deg.toFixed(1)}°</strong>
-             </div>`
+             </div>
+             <button id="btn-dispatch-emergencies" class="btn btn-primary" style="width:100%;margin-bottom:6px;">
+               Enviar ubicació a Equips d'Emergència
+             </button>`
           : ''
       }
 
@@ -485,9 +615,9 @@ function renderDetailPanel(inc, sightings) {
       <div class="form-grid" style="margin-top:8px;">
         <label class="field-lbl">Estat incident
           <select id="inc-status">
-            ${['detectat', 'en_verificacio', 'confirmat', 'falsa_alarma', 'tancat']
-              .map((st) => `<option value="${st}" ${inc.status === st ? 'selected' : ''}>${st}</option>`)
-              .join('')}
+            ${INCIDENT_STATUS_OPTIONS.map(
+              (opt) => `<option value="${opt.value}" ${inc.status === opt.value ? 'selected' : ''}>${opt.label}</option>`
+            ).join('')}
           </select>
         </label>
         <label class="field-lbl">Unitat confirmació
@@ -496,9 +626,10 @@ function renderDetailPanel(inc, sightings) {
       </div>
 
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;">
-        <button id="exp-radio" class="btn btn-primary btn-sm">Copiar Ràdio/WA</button>
+        <button id="exp-radio" class="btn btn-secondary btn-sm">Copiar Ràdio</button>
         ${tri.converged ? `<a class="btn btn-forest btn-sm" href="${links.icgcVissir}" target="_blank" rel="noopener">ICGC</a>` : ''}
-        ${tri.converged ? `<a class="btn btn-secondary btn-sm" href="${links.googleMaps}" target="_blank" rel="noopener">Maps</a>` : ''}
+        ${tri.converged ? `<a class="btn btn-secondary btn-sm" href="${links.googleMapsDir}" target="_blank" rel="noopener">Ruta Maps</a>` : ''}
+        ${tri.converged ? `<button id="exp-gpx" class="btn btn-secondary btn-sm" title="Obrir a OsmAnd / Garmin">GPX</button>` : ''}
         <button id="exp-kml" class="btn btn-secondary btn-sm" title="Obrir a Google Earth o QGIS">KML</button>
         <button id="exp-geojson" class="btn btn-secondary btn-sm" title="Importar a QGIS / SIG">GeoJSON</button>
         <button id="exp-csv" class="btn btn-secondary btn-sm">CSV</button>
@@ -535,21 +666,44 @@ function renderDetailPanel(inc, sightings) {
     </div>
   `;
 
+  // Resolució asíncrona del terme municipal (amb caché de 100 m)
+  if (tri.converged && !muniInfo && state.online) {
+    const targetId = inc.id;
+    resolveMunicipality(inc.calc_lat, inc.calc_lon, inc.calc_utm_x, inc.calc_utm_y).then((resolved) => {
+      if (state.selectedIncidentId !== targetId) return;
+      muniInfo = resolved;
+      const line = document.getElementById('inc-municipality-line');
+      if (!line) return;
+      if (resolved?.municipality) {
+        line.innerHTML = `Terme municipal estimat: <strong>${resolved.municipality}</strong>${resolved.comarca ? ` (${resolved.comarca})` : ''}`;
+      } else {
+        line.textContent = `Comarca assignada: ${inc.comarca}`;
+      }
+    });
+  }
+
   document.getElementById('inc-status').onchange = (e) =>
     syncService.applyIncidentLocal({ ...inc, status: e.target.value });
   document.getElementById('inc-unit').onchange = (e) =>
     syncService.applyIncidentLocal({ ...inc, assigned_unit: e.target.value.trim() });
 
+  const dispatchBtn = document.getElementById('btn-dispatch-emergencies');
+  if (dispatchBtn) {
+    dispatchBtn.onclick = () => openEmergencyDispatchModal(inc, sightings, muniInfo);
+  }
+
   document.getElementById('exp-radio').onclick = async () => {
-    const txt = buildRadioWhatsAppSummary(inc, sightings);
+    const txt = buildRadioWhatsAppSummary(inc, sightings, muniInfo);
     await navigator.clipboard?.writeText(txt).catch(() => {});
     showToast('Fitxa estructurada copiada al porta-retalls.');
   };
-  document.getElementById('exp-kml').onclick = () => exportIncidentKml(inc, sightings);
+  const gpxBtn = document.getElementById('exp-gpx');
+  if (gpxBtn) gpxBtn.onclick = () => exportIncidentGpx(inc, sightings, muniInfo);
+  document.getElementById('exp-kml').onclick = () => exportIncidentKml(inc, sightings, muniInfo);
   document.getElementById('exp-geojson').onclick = () => exportIncidentGeoJson(inc, sightings);
   document.getElementById('exp-csv').onclick = () => exportIncidentCsv(inc, sightings);
   document.getElementById('exp-json').onclick = () => exportIncidentJson(inc, sightings);
-  document.getElementById('exp-print').onclick = () => openPrintableReport(inc, sightings);
+  document.getElementById('exp-print').onclick = () => openPrintableReport(inc, sightings, muniInfo);
 
   const delBtn = document.getElementById('btn-delete-inc');
   if (delBtn) {
@@ -606,16 +760,14 @@ Les visuals associades quedaran arxivades com a descartades (no tornaran a la sa
 function renderSightingCard(s) {
   const profile = ROLE_PROFILE[s.observer_role] || ROLE_PROFILE.pvi;
   const cant = s.smoke_cant || {};
-  const cantSummary = [cant.color, cant.evolucio, cant.forma, cant.ventDir ? `vent→${cant.ventDir}` : '', cant.densitat, cant.tipusAparent]
-    .filter(Boolean)
-    .join(' · ');
+  const cantSummary = formatSmokeCantSummary(cant);
 
   return `
     <div class="sighting-card ${s.is_outlier ? 'outlier' : ''} ${s.validation_status === 'pendent' ? 'pending' : ''}">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
         <strong>${s.observer_callsign} <span style="font-weight:500;color:var(--text-muted);">(${profile.label})</span></strong>
         <span class="pill ${s.is_outlier ? 'pill-danger' : s.validation_status === 'validada' ? 'pill-official' : 'pill-warn'}">
-          ${s.is_outlier ? 'OUTLIER' : s.validation_status}
+          ${s.is_outlier ? 'OUTLIER' : formatValidationStatus(s.validation_status)}
         </span>
       </div>
       <div>Rumb: <strong>${s.azimuth_grid_deg.toFixed(1)}° UTM</strong> (${s.azimuth_magnetic_deg}° MAG) · GPS ±${s.gps_accuracy_m} m</div>

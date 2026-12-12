@@ -1,10 +1,10 @@
 /**
- * @fileoverview Exportació immediata de fitxes d'incident: text estructurat per ràdio/WhatsApp,
- * enllaços directes a Google Maps i Vissir ICGC, descàrrega KML (Google Earth/QGIS), GeoJSON,
- * JSON, CSV i informe imprimible.
+ * @fileoverview Exportació immediata i despatx a equips d'emergència:
+ * missatge estructurat per a Bombers/ADF/Agents (UTM 31T + ruta Google Maps + ICGC Vissir),
+ * GPX 1.1 (OsmAnd/Garmin), KML (Google Earth/QGIS), GeoJSON, JSON, CSV i informe imprimible.
  * @project Guaita31T
  * @module services/export-service
- * @version 2.5.0
+ * @version 2.6.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -17,6 +17,7 @@ import {
   utm31TToLatLon,
   buildErrorEllipsePolygon
 } from '../core/geo-math.js';
+import { formatIncidentStatus, formatValidationStatus } from '../core/labels.js';
 
 function escapeXml(str = '') {
   return String(str)
@@ -28,13 +29,55 @@ function escapeXml(str = '') {
 }
 
 export function buildMapLinks(lat, lon, utmX, utmY) {
-  if (lat == null || lon == null) return { googleMaps: '', icgcVissir: '' };
+  if (lat == null || lon == null) return { googleMaps: '', googleMapsDir: '', icgcVissir: '' };
   const googleMaps = `https://www.google.com/maps?q=${lat.toFixed(6)},${lon.toFixed(6)}`;
+  const googleMapsDir = `https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(6)},${lon.toFixed(6)}`;
   const icgcVissir = `https://visors.icgc.cat/vissir3/?lang=ca&x=${Math.round(utmX)}&y=${Math.round(utmY)}&z=15`;
-  return { googleMaps, icgcVissir };
+  return { googleMaps, googleMapsDir, icgcVissir };
 }
 
-export function buildRadioWhatsAppSummary(incident, sightings) {
+/**
+ * Construeix el missatge operatiu curt per enviar directament als equips d'emergència
+ * (Bombers, ADF, Agents Rurals, PVI) via WhatsApp, Telegram, SMS o emissora.
+ */
+export function buildEmergencyDispatchMessage(incident, municipalityInfo = null) {
+  const tri = incident.triangulation || {};
+  if (!tri.converged) return '';
+
+  const links = buildMapLinks(incident.calc_lat, incident.calc_lon, incident.calc_utm_x, incident.calc_utm_y);
+  const modeLabel = tri.isPreliminary
+    ? 'TRIANGULACIÓ PRELIMINAR (NO CONFIRMADA)'
+    : 'TRIANGULACIÓ OFICIAL';
+
+  const lines = [
+    `*AVÍS FOCUS · ${incident.code}*`,
+    `*Incident:* ${incident.title}`,
+    `*Estat:* ${formatIncidentStatus(incident.status)} (${modeLabel})`
+  ];
+
+  if (municipalityInfo?.municipality) {
+    const extra = municipalityInfo.comarca ? ` (${municipalityInfo.comarca})` : '';
+    lines.push(`*Terme municipal:* ${municipalityInfo.municipality}${extra}`);
+  } else {
+    lines.push(`*Comarca:* ${incident.comarca}`);
+  }
+
+  lines.push(
+    `*ETRS89 UTM 31T:* ${formatUtm31T(incident.calc_utm_x, incident.calc_utm_y)} (±${incident.uncertainty_radius_m} m)`,
+    `*WGS84:* ${incident.calc_lat.toFixed(5)}, ${incident.calc_lon.toFixed(5)}`,
+    `*Ruta carretera (Google Maps):* ${links.googleMapsDir}`,
+    `*Pistes forestals (ICGC):* ${links.icgcVissir}`
+  );
+
+  if (incident.assigned_unit) {
+    lines.push(`*Unitat assignada:* ${incident.assigned_unit}`);
+  }
+
+  return lines.join('
+');
+}
+
+export function buildRadioWhatsAppSummary(incident, sightings, municipalityInfo = null) {
   const tri = incident.triangulation || {};
   const modeLabel = tri.isPreliminary
     ? 'TRIANGULACIÓ PRELIMINAR (NO CONFIRMADA)'
@@ -47,7 +90,8 @@ export function buildRadioWhatsAppSummary(incident, sightings) {
     `*GUAITA31T · ${incident.code}*`,
     `*Incident:* ${incident.title}`,
     `*Sector / Comarca:* ${incident.sectorId} · ${incident.comarca}`,
-    `*Estat:* ${incident.status.toUpperCase()} | *Tipus càlcul:* ${modeLabel}`,
+    ...(municipalityInfo?.municipality ? [`*Municipi estimat:* ${municipalityInfo.municipality}`] : []),
+    `*Estat:* ${formatIncidentStatus(incident.status)} | *Tipus càlcul:* ${modeLabel}`,
     `*Unitat confirmació:* ${incident.assigned_unit || 'Pendent d’assignar'}`
   ];
 
@@ -56,12 +100,13 @@ export function buildRadioWhatsAppSummary(incident, sightings) {
       `*ETRS89 UTM 31T:* ${formatUtm31T(incident.calc_utm_x, incident.calc_utm_y)}`,
       `*WGS84:* ${incident.calc_lat.toFixed(5)}, ${incident.calc_lon.toFixed(5)}`,
       `*Incertesa (95%):* ±${incident.uncertainty_radius_m} m | *Angle tall:* ${incident.max_cut_angle_deg.toFixed(1)}°${incident.gdop_warning ? ' [ALERTA GDOP]' : ''}`,
-      `*Google Maps:* ${links.googleMaps}`,
+      `*Ruta Google Maps:* ${links.googleMapsDir}`,
       `*ICGC Vissir:* ${links.icgcVissir}`
     );
   }
 
-  lines.push(`\n*Visuals (${sightings.length}):*`);
+  lines.push(`
+*Visuals (${sightings.length}):*`);
   for (const s of sightings) {
     const distInfo =
       tri.converged
@@ -69,11 +114,12 @@ export function buildRadioWhatsAppSummary(incident, sightings) {
         : '';
     const flag = s.is_outlier ? ' [OUTLIER]' : '';
     lines.push(
-      `- ${s.observer_callsign} (${s.validation_status}): ${s.azimuth_grid_deg.toFixed(1)}° UTM${distInfo}${flag}`
+      `- ${s.observer_callsign} (${formatValidationStatus(s.validation_status)}): ${s.azimuth_grid_deg.toFixed(1)}° UTM${distInfo}${flag}`
     );
   }
 
-  return lines.join('\n');
+  return lines.join('
+');
 }
 
 function triggerDownload(filename, content, mimeType) {
@@ -88,10 +134,50 @@ function triggerDownload(filename, content, mimeType) {
   URL.revokeObjectURL(url);
 }
 
+/**
+ * Exporta el punt triangulat (i observadors) en format GPX 1.1
+ * per carregar directament a OsmAnd, OruxMaps, Wikiloc o GPS Garmin de vehicles d'emergència.
+ */
+export function exportIncidentGpx(incident, sightings, municipalityInfo = null) {
+  const tri = incident.triangulation || {};
+  const waypoints = [];
+
+  if (tri.converged) {
+    const muniTxt = municipalityInfo?.municipality ? ` · Municipi: ${municipalityInfo.municipality}` : '';
+    const desc = `${incident.title}${muniTxt} | ETRS89 UTM 31T: ${formatUtm31T(tri.utmX, tri.utmY)} | Incertesa 95%: ±${tri.uncertaintyRadiusM} m | Estat: ${formatIncidentStatus(incident.status)}`;
+    waypoints.push(`  <wpt lat="${tri.lat.toFixed(6)}" lon="${tri.lon.toFixed(6)}">
+    <name>${escapeXml(`${incident.code} FOCUS`)}</name>
+    <desc>${escapeXml(desc)}</desc>
+    <sym>Flag, Red</sym>
+  </wpt>`);
+  }
+
+  for (const s of sightings) {
+    if (s.validation_status === 'descartada') continue;
+    waypoints.push(`  <wpt lat="${s.origin_lat.toFixed(6)}" lon="${s.origin_lon.toFixed(6)}">
+    <name>${escapeXml(`${s.observer_callsign} (${s.azimuth_grid_deg.toFixed(0)}°)`)}</name>
+    <desc>${escapeXml(`Visual ${formatValidationStatus(s.validation_status)} · Origen: ${formatUtm31T(s.origin_utm_x, s.origin_utm_y)}`)}</desc>
+    <sym>Triangle, Green</sym>
+  </wpt>`);
+  }
+
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Guaita31T v2.6.0" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata>
+    <name>${escapeXml(`Guaita31T · ${incident.code}`)}</name>
+    <time>${new Date().toISOString()}</time>
+  </metadata>
+${waypoints.join('
+')}
+</gpx>`;
+
+  triggerDownload(`${incident.code}.gpx`, gpx, 'application/gpx+xml');
+}
+
 export function exportIncidentJson(incident, sightings) {
   const payload = {
     exported_at: new Date().toISOString(),
-    system: 'Guaita31T v2.5.0',
+    system: 'Guaita31T v2.6.0',
     crs: 'ETRS89 / UTM zone 31N (EPSG:25831)',
     incident,
     sightings
@@ -107,18 +193,16 @@ export function exportIncidentCsv(incident, sightings) {
   ];
   const rows = sightings.map((s) =>
     [
-      incident.code, s.id, `"${s.observer_callsign}"`, s.observer_role, s.validation_status,
+      incident.code, s.id, `"${s.observer_callsign}"`, s.observer_role, formatValidationStatus(s.validation_status),
       s.origin_utm_x.toFixed(1), s.origin_utm_y.toFixed(1), s.gps_accuracy_m,
       s.azimuth_magnetic_deg, s.azimuth_grid_deg, s.weight_multiplier,
       s.is_outlier ? 'TRUE' : 'FALSE', s.angular_residual_deg ?? '', s.captured_at
     ].join(',')
   );
-  triggerDownload(`${incident.code}.csv`, [header.join(','), ...rows].join('\n'), 'text/csv;charset=utf-8');
+  triggerDownload(`${incident.code}.csv`, [header.join(','), ...rows].join('
+'), 'text/csv;charset=utf-8');
 }
 
-/**
- * Exporta l'incident complet en format GeoJSON (RFC 7946) llest per importar a QGIS o visors SIG.
- */
 export function exportIncidentGeoJson(incident, sightings) {
   const tri = incident.triangulation || {};
   const features = [];
@@ -131,7 +215,7 @@ export function exportIncidentGeoJson(incident, sightings) {
         feature_type: 'triangulated_focus',
         code: incident.code,
         title: incident.title,
-        status: incident.status,
+        status: formatIncidentStatus(incident.status),
         mode: tri.isPreliminary ? 'preliminary' : 'official',
         utm_31t: formatUtm31T(tri.utmX, tri.utmY),
         utm_x: Math.round(tri.utmX),
@@ -175,7 +259,7 @@ export function exportIncidentGeoJson(incident, sightings) {
         feature_type: 'observer',
         callsign: s.observer_callsign,
         role: s.observer_role,
-        validation_status: s.validation_status,
+        validation_status: formatValidationStatus(s.validation_status),
         utm_31t: formatUtm31T(s.origin_utm_x, s.origin_utm_y),
         azimuth_grid_deg: s.azimuth_grid_deg,
         is_outlier: Boolean(s.is_outlier)
@@ -195,7 +279,7 @@ export function exportIncidentGeoJson(incident, sightings) {
         feature_type: 'azimuth_ray',
         callsign: s.observer_callsign,
         role: s.observer_role,
-        validation_status: s.validation_status,
+        validation_status: formatValidationStatus(s.validation_status),
         azimuth_grid_deg: s.azimuth_grid_deg,
         angular_residual_deg: s.angular_residual_deg,
         is_outlier: Boolean(s.is_outlier)
@@ -211,21 +295,19 @@ export function exportIncidentGeoJson(incident, sightings) {
   triggerDownload(`${incident.code}.geojson`, JSON.stringify(fc, null, 2), 'application/geo+json');
 }
 
-/**
- * Exporta l'incident en format KML 2.2 per obrir directament a Google Earth Pro / QGIS.
- */
-export function exportIncidentKml(incident, sightings) {
+export function exportIncidentKml(incident, sightings, municipalityInfo = null) {
   const tri = incident.triangulation || {};
   const placemarks = [];
 
   if (tri.converged) {
     const modeTxt = tri.isPreliminary ? 'TRIANGULACIÓ PRELIMINAR (NO CONFIRMADA)' : 'TRIANGULACIÓ OFICIAL';
     const focusStyle = tri.isPreliminary ? '#style-prelim' : '#style-official';
+    const muniTxt = municipalityInfo?.municipality ? ` | Municipi: ${municipalityInfo.municipality}` : '';
     placemarks.push(`
       <Placemark>
         <name>${escapeXml(`${incident.code} · ${modeTxt}`)}</name>
         <description>${escapeXml(
-          `${incident.title} | ETRS89 UTM 31T: ${formatUtm31T(tri.utmX, tri.utmY)} | Incertesa 95%: ±${tri.uncertaintyRadiusM} m | Tall: ${tri.maxCutAngleDeg.toFixed(1)}°`
+          `${incident.title}${muniTxt} | ETRS89 UTM 31T: ${formatUtm31T(tri.utmX, tri.utmY)} | Incertesa 95%: ±${tri.uncertaintyRadiusM} m | Tall: ${tri.maxCutAngleDeg.toFixed(1)}°`
         )}</description>
         <styleUrl>${focusStyle}</styleUrl>
         <Point><coordinates>${tri.lon.toFixed(6)},${tri.lat.toFixed(6)},0</coordinates></Point>
@@ -264,7 +346,7 @@ export function exportIncidentKml(incident, sightings) {
     placemarks.push(`
       <Placemark>
         <name>${escapeXml(`${s.observer_callsign} (${s.azimuth_grid_deg.toFixed(1)}° UTM)`)}</name>
-        <description>${escapeXml(`Rol: ${s.observer_role} | Estat: ${s.validation_status} | Origen: ${formatUtm31T(s.origin_utm_x, s.origin_utm_y)}`)}</description>
+        <description>${escapeXml(`Rol: ${s.observer_role} | Estat: ${formatValidationStatus(s.validation_status)} | Origen: ${formatUtm31T(s.origin_utm_x, s.origin_utm_y)}`)}</description>
         <styleUrl>${styleUrl}</styleUrl>
         <Point><coordinates>${s.origin_lon.toFixed(6)},${s.origin_lat.toFixed(6)},0</coordinates></Point>
       </Placemark>
@@ -282,7 +364,7 @@ export function exportIncidentKml(incident, sightings) {
 <kml xmlns="http://www.opengis.net/kml/2.2">
   <Document>
     <name>${escapeXml(`Guaita31T · ${incident.code} · ${incident.title}`)}</name>
-    <description>${escapeXml('Exportació cartogràfica generada per Guaita31T v2.5.0 (ETRS89 UTM 31T)')}</description>
+    <description>${escapeXml('Exportació cartogràfica generada per Guaita31T v2.6.0 (ETRS89 UTM 31T)')}</description>
     <Style id="style-official">
       <LineStyle><color>ff2e10c8</color><width>3</width></LineStyle>
       <PolyStyle><color>442e10c8</color></PolyStyle>
@@ -307,7 +389,7 @@ export function exportIncidentKml(incident, sightings) {
   triggerDownload(`${incident.code}.kml`, kml, 'application/vnd.google-earth.kml+xml');
 }
 
-export function openPrintableReport(incident, sightings) {
+export function openPrintableReport(incident, sightings, municipalityInfo = null) {
   const tri = incident.triangulation || {};
   const links = buildMapLinks(incident.calc_lat, incident.calc_lon, incident.calc_utm_x, incident.calc_utm_y);
   const win = window.open('', '_blank', 'width=900,height=700');
@@ -319,7 +401,7 @@ export function openPrintableReport(incident, sightings) {
       <tr>
         <td>${s.observer_callsign}</td>
         <td>${s.observer_role}</td>
-        <td>${s.validation_status}${s.is_outlier ? ' (OUTLIER)' : ''}</td>
+        <td>${formatValidationStatus(s.validation_status)}${s.is_outlier ? ' (OUTLIER)' : ''}</td>
         <td>${formatUtm31T(s.origin_utm_x, s.origin_utm_y)}</td>
         <td>${s.azimuth_grid_deg.toFixed(1)}°</td>
         <td>${s.angular_residual_deg != null ? `${s.angular_residual_deg}°` : '—'}</td>
@@ -342,19 +424,20 @@ export function openPrintableReport(incident, sightings) {
     <h1>Guaita31T · Fitxa d'Incident ${incident.code}</h1>
     <div class="meta">
       <div><strong>Títol:</strong> ${incident.title}</div>
-      <div><strong>Estat:</strong> ${incident.status.toUpperCase()}</div>
+      <div><strong>Estat:</strong> ${formatIncidentStatus(incident.status)}</div>
       <div><strong>Sector / Comarca:</strong> ${incident.sectorId} · ${incident.comarca}</div>
+      <div><strong>Terme municipal estimat:</strong> ${municipalityInfo?.municipality || '—'}</div>
       <div><strong>Unitat assignada:</strong> ${incident.assigned_unit || 'Pendent'}</div>
       <div><strong>ETRS89 UTM 31T:</strong> ${formatUtm31T(incident.calc_utm_x, incident.calc_utm_y)}</div>
       <div><strong>Incertesa (95%) / Tall:</strong> ${tri.converged ? `±${incident.uncertainty_radius_m} m · ${incident.max_cut_angle_deg.toFixed(1)}°` : 'Sense intersecció'}</div>
     </div>
     <p><strong>Observacions:</strong> ${incident.notes || 'Sense observacions.'}</p>
-    ${tri.converged ? `<p><strong>Enllaços:</strong> <a href="${links.icgcVissir}">ICGC Vissir</a> · <a href="${links.googleMaps}">Google Maps</a></p>` : ''}
+    ${tri.converged ? `<p><strong>Enllaços:</strong> <a href="${links.icgcVissir}">ICGC Vissir</a> · <a href="${links.googleMapsDir}">Ruta Google Maps</a></p>` : ''}
     <table>
       <thead><tr><th>Indicatiu</th><th>Rol</th><th>Estat</th><th>Origen UTM 31T</th><th>Rumb UTM</th><th>Residu</th><th>Hora</th></tr></thead>
       <tbody>${rowsHtml}</tbody>
     </table>
-    <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v2.5.0 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
+    <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v2.6.0 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
     <script>window.print();</script>
   </body></html>`);
   win.document.close();

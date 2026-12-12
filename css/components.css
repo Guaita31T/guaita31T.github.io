@@ -376,3 +376,52 @@ input, select, textarea {
 .audit-row-desc {
   color: var(--text);
 }
+
+/* Millores v2.6.0: Filtre Actius/Tots/Arxivats, cursor UTM i municipi */
+.scope-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-bottom: 8px;
+  background: var(--surface-alt);
+  padding: 3px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+.scope-tab {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 6px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.scope-tab.active {
+  background: var(--forest-green);
+  color: #FFFFFF;
+}
+
+.map-cursor-utm {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 600;
+  background: rgba(15, 23, 42, 0.86);
+  color: #F8FAFC;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  pointer-events: none;
+}
+
+.muni-line {
+  font-size: 0.8rem;
+  color: var(--forest-green);
+  margin-top: 6px;
+  font-weight: 600;
+}

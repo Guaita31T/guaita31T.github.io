@@ -1,95 +1,207 @@
 /**
  * @fileoverview Vista cartogràfica esquemàtica vectorial (SVG) 100% operativa sense connexió
- * ni tessel·les de mapa: dibuixa quadrícula UTM, torres, raigs, cons i punt triangulat.
+ * ni tessel·les de mapa: quadrícula UTM retallada (clipPath), torres de referència properes,
+ * anells de distància (2/5/10 km), cons d'error angular (±σ), barra d'escala i punt triangulat.
  * @project Guaita31T
  * @module map/offline-radar
- * @version 2.0.0
+ * @version 2.6.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
-import { projectUtmPoint, formatUtm31T } from '../core/geo-math.js';
+import { projectUtmPoint, formatUtm31T, ROLE_PROFILE } from '../core/geo-math.js';
+import { TOWERS_CATALOG } from '../data/towers-catalog.js';
 
 export function renderOfflineRadar(container, incident, sightings) {
   if (!container) return;
   const W = 760;
   const H = 560;
-  const PAD = 60;
+  const PAD_L = 58;
+  const PAD_R = 24;
+  const PAD_T = 36;
+  const PAD_B = 42;
+  const plotW = W - PAD_L - PAD_R;
+  const plotH = H - PAD_T - PAD_B;
 
-  const points = [];
-  for (const s of sightings) points.push({ x: s.origin_utm_x, y: s.origin_utm_y });
+  const activeSightings = (sightings || []).filter((s) => s.validation_status !== 'descartada');
+  const points = activeSightings.map((s) => ({ x: s.origin_utm_x, y: s.origin_utm_y }));
   const tri = incident?.triangulation;
   if (tri?.converged) points.push({ x: tri.utmX, y: tri.utmY });
 
   if (points.length === 0) {
-    container.innerHTML = `<div style="display:grid;place-items:center;height:100%;color:var(--text-muted);font-weight:700;">
-      Sense visuals a l'incident per renderitzar al Radar Offline.
+    container.innerHTML = `<div style="display:grid;place-items:center;height:100%;color:var(--text-muted);font-weight:700;padding:24px;text-align:center;">
+      Sense visuals actives a l'incident per renderitzar al Radar Vectorial Offline.
     </div>`;
     return;
   }
 
-  let minX = Math.min(...points.map((p) => p.x)) - 4000;
-  let maxX = Math.max(...points.map((p) => p.x)) + 4000;
-  let minY = Math.min(...points.map((p) => p.y)) - 4000;
-  let maxY = Math.max(...points.map((p) => p.y)) + 4000;
+  // Si només hi ha 1 visual, incloem un punt projectat a 8 km per donar context direccional
+  const framePts = [...points];
+  if (activeSightings.length === 1 && !tri?.converged) {
+    const s0 = activeSightings[0];
+    const proj = projectUtmPoint(s0.origin_utm_x, s0.origin_utm_y, s0.azimuth_grid_deg, 8000);
+    framePts.push({ x: proj.utmX, y: proj.utmY });
+  }
 
-  const span = Math.max(maxX - minX, maxY - minY, 8000);
+  let minX = Math.min(...framePts.map((p) => p.x)) - 4500;
+  let maxX = Math.max(...framePts.map((p) => p.x)) + 4500;
+  let minY = Math.min(...framePts.map((p) => p.y)) - 4500;
+  let maxY = Math.max(...framePts.map((p) => p.y)) + 4500;
+
+  const aspect = plotW / plotH;
+  let spanX = Math.max(maxX - minX, 12000);
+  let spanY = Math.max(maxY - minY, 12000 / aspect);
+  if (spanX / spanY > aspect) {
+    spanY = spanX / aspect;
+  } else {
+    spanX = spanY * aspect;
+  }
+
   const cx = (minX + maxX) / 2;
   const cy = (minY + maxY) / 2;
-  minX = cx - span / 2;
-  maxX = cx + span / 2;
-  minY = cy - span / 2;
-  maxY = cy + span / 2;
+  minX = cx - spanX / 2;
+  maxX = cx + spanX / 2;
+  minY = cy - spanY / 2;
+  maxY = cy + spanY / 2;
 
   const toSvg = (utmX, utmY) => ({
-    x: PAD + ((utmX - minX) / span) * (W - 2 * PAD),
-    y: H - PAD - ((utmY - minY) / span) * (H - 2 * PAD)
+    x: PAD_L + ((utmX - minX) / spanX) * plotW,
+    y: PAD_T + plotH - ((utmY - minY) / spanY) * plotH
   });
 
-  const pxPerMeter = (W - 2 * PAD) / span;
-  const parts = [];
+  const pxPerMeter = plotW / spanX;
+  const gridParts = [];
+  const clippedParts = [];
+  const labelParts = [];
 
-  const stepM = span > 35000 ? 10000 : 5000;
+  // 1. Quadrícula UTM ETRS89 31T
+  const stepM = spanX > 42000 ? 10000 : spanX > 18000 ? 5000 : 2000;
   for (let gx = Math.ceil(minX / stepM) * stepM; gx <= maxX; gx += stepM) {
     const p = toSvg(gx, minY);
-    parts.push(`<line x1="${p.x}" y1="${PAD}" x2="${p.x}" y2="${H - PAD}" stroke="#334155" stroke-dasharray="4 4" stroke-width="1"/>`);
-    parts.push(`<text x="${p.x + 3}" y="${H - PAD + 14}" fill="#94A3B8" font-size="10">${Math.round(gx / 1000)}k E</text>`);
+    gridParts.push(
+      `<line x1="${p.x.toFixed(1)}" y1="${PAD_T}" x2="${p.x.toFixed(1)}" y2="${PAD_T + plotH}" stroke="#1E293B" stroke-dasharray="4 4" stroke-width="1"/>`
+    );
+    labelParts.push(
+      `<text x="${p.x.toFixed(1)}" y="${PAD_T + plotH + 16}" text-anchor="middle" fill="#94A3B8" font-size="10" font-family="ui-monospace,monospace">${Math.round(gx / 1000)}k E</text>`
+    );
   }
   for (let gy = Math.ceil(minY / stepM) * stepM; gy <= maxY; gy += stepM) {
     const p = toSvg(minX, gy);
-    parts.push(`<line x1="${PAD}" y1="${p.y}" x2="${W - PAD}" y2="${p.y}" stroke="#334155" stroke-dasharray="4 4" stroke-width="1"/>`);
-    parts.push(`<text x="6" y="${p.y + 3}" fill="#94A3B8" font-size="10">${Math.round(gy / 1000)}k N</text>`);
+    gridParts.push(
+      `<line x1="${PAD_L}" y1="${p.y.toFixed(1)}" x2="${PAD_L + plotW}" y2="${p.y.toFixed(1)}" stroke="#1E293B" stroke-dasharray="4 4" stroke-width="1"/>`
+    );
+    labelParts.push(
+      `<text x="${PAD_L - 6}" y="${(p.y + 3).toFixed(1)}" text-anchor="end" fill="#94A3B8" font-size="10" font-family="ui-monospace,monospace">${Math.round(gy / 1000)}k N</text>`
+    );
   }
 
-  for (const s of sightings) {
-    if (s.validation_status === 'descartada') continue;
+  // 2. Anells de distància concèntrics (2 km, 5 km, 10 km) centrats al focus o a l'observador únic
+  const ringCenterUtm = tri?.converged
+    ? { x: tri.utmX, y: tri.utmY }
+    : { x: activeSightings[0].origin_utm_x, y: activeSightings[0].origin_utm_y };
+  const rc = toSvg(ringCenterUtm.x, ringCenterUtm.y);
+  for (const distKm of [2, 5, 10]) {
+    const rPx = distKm * 1000 * pxPerMeter;
+    if (rPx < 14 || rPx > Math.max(plotW, plotH) * 1.1) continue;
+    clippedParts.push(
+      `<circle cx="${rc.x.toFixed(1)}" cy="${rc.y.toFixed(1)}" r="${rPx.toFixed(1)}" fill="none" stroke="#334155" stroke-width="1" stroke-dasharray="3 5"/>`
+    );
+    clippedParts.push(
+      `<text x="${(rc.x + 4).toFixed(1)}" y="${(rc.y - rPx + 11).toFixed(1)}" fill="#64748B" font-size="9.5" font-weight="700">${distKm} km</text>`
+    );
+  }
+
+  // 3. Torres de guaita de referència dins l'enquadrament
+  for (const t of TOWERS_CATALOG) {
+    if (t.utm_x < minX || t.utm_x > maxX || t.utm_y < minY || t.utm_y > maxY) continue;
+    const pt = toSvg(t.utm_x, t.utm_y);
+    clippedParts.push(
+      `<polygon points="${pt.x.toFixed(1)},${(pt.y - 6).toFixed(1)} ${(pt.x - 5).toFixed(1)},${(pt.y + 4).toFixed(1)} ${(pt.x + 5).toFixed(1)},${(pt.y + 4).toFixed(1)}" fill="#38BDF8" fill-opacity="0.28" stroke="#38BDF8" stroke-width="1.3"/>`
+    );
+    clippedParts.push(
+      `<text x="${(pt.x + 7).toFixed(1)}" y="${(pt.y + 3).toFixed(1)}" fill="#7DD3FC" font-size="9.5" font-weight="700">${t.code}</text>`
+    );
+  }
+
+  // 4. Cons d'error angular (±σ) i raigs d'azimut (retallats dins del marc SVG)
+  const raySpanM = Math.hypot(spanX, spanY) * 1.25;
+  for (const s of activeSightings) {
+    const profile = ROLE_PROFILE[s.observer_role] || ROLE_PROFILE.pvi;
+    const sigma = Number(s.angular_sigma_deg ?? profile.angularSigmaDeg);
+
     const o = toSvg(s.origin_utm_x, s.origin_utm_y);
-    const endUtm = projectUtmPoint(s.origin_utm_x, s.origin_utm_y, s.azimuth_grid_deg, span * 0.9);
-    const e = toSvg(endUtm.utmX, endUtm.utmY);
+    const eCenter = toSvg(...Object.values(projectUtmPoint(s.origin_utm_x, s.origin_utm_y, s.azimuth_grid_deg, raySpanM)));
+    const eLeft = toSvg(...Object.values(projectUtmPoint(s.origin_utm_x, s.origin_utm_y, s.azimuth_grid_deg - sigma, raySpanM)));
+    const eRight = toSvg(...Object.values(projectUtmPoint(s.origin_utm_x, s.origin_utm_y, s.azimuth_grid_deg + sigma, raySpanM)));
+
     const isPending = s.validation_status === 'pendent';
     const color = s.is_outlier ? '#EF4444' : isPending ? '#F59E0B' : '#22C55E';
     const dash = s.is_outlier || isPending ? '6 5' : 'none';
 
-    parts.push(`<line x1="${o.x}" y1="${o.y}" x2="${e.x}" y2="${e.y}" stroke="${color}" stroke-width="2" stroke-dasharray="${dash}" opacity="${isPending ? 0.65 : 0.95}"/>`);
-    parts.push(`<circle cx="${o.x}" cy="${o.y}" r="5" fill="${color}" stroke="#FFFFFF" stroke-width="1.5"/>`);
-    parts.push(`<text x="${o.x + 7}" y="${o.y - 6}" fill="#F8FAFC" font-size="11" font-weight="700">${s.observer_callsign} (${s.azimuth_grid_deg.toFixed(0)}°)</text>`);
+    clippedParts.push(
+      `<polygon points="${o.x.toFixed(1)},${o.y.toFixed(1)} ${eLeft.x.toFixed(1)},${eLeft.y.toFixed(1)} ${eRight.x.toFixed(1)},${eRight.y.toFixed(1)}" fill="${color}" fill-opacity="${isPending ? 0.08 : 0.13}"/>`
+    );
+    clippedParts.push(
+      `<line x1="${o.x.toFixed(1)}" y1="${o.y.toFixed(1)}" x2="${eCenter.x.toFixed(1)}" y2="${eCenter.y.toFixed(1)}" stroke="${color}" stroke-width="2.2" stroke-dasharray="${dash}" opacity="${isPending ? 0.72 : 0.96}"/>`
+    );
+    clippedParts.push(
+      `<circle cx="${o.x.toFixed(1)}" cy="${o.y.toFixed(1)}" r="5" fill="${color}" stroke="#FFFFFF" stroke-width="1.6"/>`
+    );
+    clippedParts.push(
+      `<text x="${(o.x + 8).toFixed(1)}" y="${(o.y - 6).toFixed(1)}" fill="#F8FAFC" font-size="11" font-weight="800">${s.observer_callsign} (${s.azimuth_grid_deg.toFixed(0)}°)</text>`
+    );
   }
 
+  // 5. Punt triangulat i zona d'incertesa al 95%
   if (tri?.converged) {
     const tp = toSvg(tri.utmX, tri.utmY);
-    const rPx = Math.max(8, tri.uncertaintyRadiusM * pxPerMeter);
+    const rPx = Math.max(9, tri.uncertaintyRadiusM * pxPerMeter);
     const c = tri.isPreliminary ? '#F59E0B' : '#EF4444';
-    parts.push(`<circle cx="${tp.x}" cy="${tp.y}" r="${rPx}" fill="${c}" fill-opacity="0.22" stroke="${c}" stroke-width="2" stroke-dasharray="${tri.isPreliminary ? '6 4' : 'none'}"/>`);
-    parts.push(`<circle cx="${tp.x}" cy="${tp.y}" r="6" fill="${c}" stroke="#FFFFFF" stroke-width="2"/>`);
-    parts.push(`<text x="${tp.x + 10}" y="${tp.y + 4}" fill="#FFFFFF" font-size="12" font-weight="800">${tri.isPreliminary ? 'PRELIMINAR' : 'FOCUS'} · ${formatUtm31T(tri.utmX, tri.utmY)}</text>`);
+    clippedParts.push(
+      `<circle cx="${tp.x.toFixed(1)}" cy="${tp.y.toFixed(1)}" r="${rPx.toFixed(1)}" fill="${c}" fill-opacity="0.22" stroke="${c}" stroke-width="2" stroke-dasharray="${tri.isPreliminary ? '6 4' : 'none'}"/>`
+    );
+    clippedParts.push(
+      `<circle cx="${tp.x.toFixed(1)}" cy="${tp.y.toFixed(1)}" r="6" fill="${c}" stroke="#FFFFFF" stroke-width="2"/>`
+    );
+    clippedParts.push(
+      `<text x="${(tp.x + 10).toFixed(1)}" y="${(tp.y + 4).toFixed(1)}" fill="#FFFFFF" font-size="11.5" font-weight="800">${tri.isPreliminary ? 'PRELIMINAR' : 'FOCUS'} · ${formatUtm31T(tri.utmX, tri.utmY)}</text>`
+    );
   }
+
+  // 6. Barra d'escala gràfica
+  const scaleKm = spanX > 36000 ? 10 : spanX > 16000 ? 5 : 2;
+  const scalePx = scaleKm * 1000 * pxPerMeter;
+  const sbX = PAD_L + plotW - scalePx - 14;
+  const sbY = PAD_T + plotH - 14;
+
+  const statusNote = tri?.converged
+    ? `${tri.isPreliminary ? 'TRIANGULACIÓ PRELIMINAR' : 'TRIANGULACIÓ OFICIAL'} · ±${tri.uncertaintyRadiusM} m`
+    : 'Visual única — afegeix una 2a visual per obtenir intersecció';
 
   container.innerHTML = `
     <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:100%;background:#0B1220;display:block;">
-      <rect x="${PAD}" y="${PAD}" width="${W - 2 * PAD}" height="${H - 2 * PAD}" fill="#0F172A" stroke="#475569"/>
-      ${parts.join('')}
-      <text x="${W - PAD - 22}" y="${PAD + 20}" fill="#EF4444" font-size="14" font-weight="900">N ↑</text>
-      <text x="${PAD + 8}" y="${PAD + 18}" fill="#94A3B8" font-size="11" font-weight="700">RADAR VECTORIAL OFFLINE · ETRS89 UTM 31T</text>
+      <defs>
+        <clipPath id="radar-plot-clip">
+          <rect x="${PAD_L}" y="${PAD_T}" width="${plotW}" height="${plotH}" />
+        </clipPath>
+      </defs>
+
+      <rect x="${PAD_L}" y="${PAD_T}" width="${plotW}" height="${plotH}" fill="#0F172A" stroke="#475569" stroke-width="1.2"/>
+      ${gridParts.join('')}
+      <g clip-path="url(#radar-plot-clip)">
+        ${clippedParts.join('')}
+      </g>
+      ${labelParts.join('')}
+
+      <text x="${PAD_L}" y="22" fill="#E2E8F0" font-size="11.5" font-weight="800">RADAR VECTORIAL OFFLINE · ETRS89 UTM 31T</text>
+      <text x="${PAD_L + plotW}" y="22" text-anchor="end" fill="#94A3B8" font-size="10.5" font-weight="700">${statusNote}</text>
+
+      <text x="${PAD_L + plotW - 14}" y="${PAD_T + 22}" text-anchor="end" fill="#EF4444" font-size="14" font-weight="900">N ↑</text>
+
+      <line x1="${sbX.toFixed(1)}" y1="${sbY}" x2="${(sbX + scalePx).toFixed(1)}" y2="${sbY}" stroke="#E2E8F0" stroke-width="2.5"/>
+      <line x1="${sbX.toFixed(1)}" y1="${sbY - 4}" x2="${sbX.toFixed(1)}" y2="${sbY + 4}" stroke="#E2E8F0" stroke-width="2"/>
+      <line x1="${(sbX + scalePx).toFixed(1)}" y1="${sbY - 4}" x2="${(sbX + scalePx).toFixed(1)}" y2="${sbY + 4}" stroke="#E2E8F0" stroke-width="2"/>
+      <text x="${(sbX + scalePx / 2).toFixed(1)}" y="${sbY - 6}" text-anchor="middle" fill="#E2E8F0" font-size="10" font-weight="700">${scaleKm} km</text>
     </svg>`;
 }

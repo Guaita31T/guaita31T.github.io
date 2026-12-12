@@ -2,14 +2,14 @@
  * @fileoverview Service Worker de Guaita31T: App Shell offline i memòria cau de tessel·les ICGC/OSM.
  * @project Guaita31T
  * @module sw
- * @version 2.5.0
+ * @version 2.6.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
-const SHELL_CACHE = 'guaita31t-shell-v2.5.0';
-const TILES_CACHE = 'guaita31t-tiles-v2.5.0';
+const SHELL_CACHE = 'guaita31t-shell-v2.6.0';
+const TILES_CACHE = 'guaita31t-tiles-v2.6.0';
 const MAX_TILES_CACHED = 600;
 
 const APP_SHELL_ASSETS = [
@@ -27,6 +27,7 @@ const APP_SHELL_ASSETS = [
   './js/core/geo-math.js',
   './js/core/state.js',
   './js/core/i18n.js',
+  './js/core/labels.js',
   './js/locales/ca.json',
   './js/data/towers-catalog.js',
   './js/hardware/geo-sensor.js',
@@ -39,6 +40,7 @@ const APP_SHELL_ASSETS = [
   './js/services/sync-service.js',
   './js/services/simulator.js',
   './js/services/export-service.js',
+  './js/services/geocoder-service.js',
   './js/ui/auth-modal.js',
   './js/ui/coord-view.js',
   './js/ui/field-view.js',
@@ -81,7 +83,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
 
   // No interceptar crides API/Realtime/Storage de Supabase
-  if (url.hostname.includes('supabase.co') || url.hostname.includes('supabase.in')) {
+  if (url.hostname.includes('supabase.co') || url.hostname.includes('supabase.in') || url.hostname.includes('nominatim.openstreetmap.org')) {
     return;
   }
 

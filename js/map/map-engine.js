@@ -1,21 +1,24 @@
 /**
  * @fileoverview Motor cartogràfic Leaflet amb capes oficials ICGC (Topogràfic i Ortofoto),
- * OpenStreetMap, catàleg de torres, raigs amb con d'error angular i el·lipse d'incertesa 95%.
+ * OpenStreetMap, catàleg de torres, lectura UTM 31T sota el cursor, raigs amb con d'error
+ * angular i el·lipse d'incertesa 95%.
  * @project Guaita31T
  * @module map/map-engine
- * @version 2.0.0
+ * @version 2.6.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
 import {
+  latLonToUtm31T,
   projectUtmPoint,
   utm31TToLatLon,
   buildErrorEllipsePolygon,
   formatUtm31T,
   ROLE_PROFILE
 } from '../core/geo-math.js';
+import { formatValidationStatus } from '../core/labels.js';
 import { TOWERS_CATALOG } from '../data/towers-catalog.js';
 import { renderOfflineRadar } from './offline-radar.js';
 
@@ -31,9 +34,10 @@ export class MapEngine {
     this.radarMode = false;
   }
 
-  init(mapContainerId, radarContainerId) {
+  init(mapContainerId, radarContainerId, cursorHudId = 'map-cursor-utm') {
     this.mapContainerId = mapContainerId;
     this.radarContainerId = radarContainerId;
+    this.cursorHudId = cursorHudId;
     if (this.map) {
       this.map.invalidateSize();
       return;
@@ -63,6 +67,14 @@ export class MapEngine {
     this.towersLayer = L.layerGroup().addTo(this.map);
     this.incidentLayer = L.layerGroup().addTo(this.map);
 
+    // Lectura en directe de coordenades ETRS89 UTM 31T sota el cursor
+    this.map.on('mousemove', (ev) => {
+      const hud = document.getElementById(this.cursorHudId);
+      if (!hud) return;
+      const utm = latLonToUtm31T(ev.latlng.lat, ev.latlng.lng);
+      hud.textContent = `ETRS89 ${formatUtm31T(utm.utmX, utm.utmY)}`;
+    });
+
     this.renderTowers();
   }
 
@@ -78,10 +90,12 @@ export class MapEngine {
     this.radarMode = enabled;
     const mapEl = document.getElementById(this.mapContainerId);
     const radarEl = document.getElementById(this.radarContainerId);
+    const hud = document.getElementById(this.cursorHudId);
     if (!mapEl || !radarEl) return;
 
     mapEl.classList.toggle('hidden', enabled);
     radarEl.classList.toggle('hidden', !enabled);
+    if (hud) hud.classList.toggle('hidden', enabled);
     if (enabled) {
       renderOfflineRadar(radarEl, incident, sightings);
     } else if (this.map) {
@@ -165,7 +179,7 @@ export class MapEngine {
         .bindPopup(
           `<strong>${s.observer_callsign}</strong> (${profile.label})<br>
            Rumb UTM: <strong>${s.azimuth_grid_deg.toFixed(1)}°</strong> (±${sigma}°)<br>
-           Estat: ${s.validation_status}${s.is_outlier ? ' · <b>OUTLIER</b>' : ''}<br>
+           Estat: ${formatValidationStatus(s.validation_status)}${s.is_outlier ? ' · <b>OUTLIER</b>' : ''}<br>
            Origen: ${formatUtm31T(s.origin_utm_x, s.origin_utm_y)}`
         )
         .addTo(this.incidentLayer);
@@ -197,7 +211,7 @@ export class MapEngine {
         fillOpacity: 1
       })
         .bindPopup(
-          `<strong>${isPrelim ? '⚠️ TRIANGULACIÓ PRELIMINAR (NO CONFIRMADA)' : '🔥 TRIANGULACIÓ OFICIAL'}</strong><br>
+          `<strong>${isPrelim ? 'TRIANGULACIÓ PRELIMINAR (NO CONFIRMADA)' : 'TRIANGULACIÓ OFICIAL'}</strong><br>
            ${incident.title}<br>
            <strong>${formatUtm31T(tri.utmX, tri.utmY)}</strong><br>
            Incertesa 95%: ±${tri.uncertaintyRadiusM} m · Angle tall: ${tri.maxCutAngleDeg.toFixed(1)}°`
