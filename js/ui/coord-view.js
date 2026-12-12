@@ -5,7 +5,7 @@
  * safata intel·ligent, suggeriment de torres per ràdio, KML/GeoJSON i auditoria forense.
  * @project Guaita31T
  * @module ui/coord-view
- * @version 2.8.2
+ * @version 2.8.3
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -55,6 +55,7 @@ import { showToast } from '../app.js';
 let initialized = false;
 let lastRenderedIncidentId = null;
 let lastTabIncidentId = null;
+let lastDetailIncidentId = null;
 
 function formatAuditEntry(entry) {
   const time = new Date(entry.created_at).toLocaleString('ca-ES', {
@@ -530,9 +531,14 @@ export function renderCoordView() {
 function renderDetailPanel(inc, sightings) {
   const detailEl = document.getElementById('coord-detail-panel');
   if (!inc) {
+    lastDetailIncidentId = null;
     detailEl.innerHTML = '<div class="card">Selecciona o crea un incident per operar.</div>';
     return;
   }
+
+  const isSameIncident = lastDetailIncidentId === inc.id;
+  const savedScrollTop = isSameIncident ? detailEl.scrollTop : 0;
+  lastDetailIncidentId = inc.id;
 
   const tri = inc.triangulation || {};
   const links = buildMapLinks(inc.calc_lat, inc.calc_lon, inc.calc_utm_x, inc.calc_utm_y, {
@@ -707,7 +713,7 @@ function renderDetailPanel(inc, sightings) {
           Descartades (${discardedSightings.length})
         </button>
       </div>
-      <div style="display:flex;flex-direction:column;gap:8px;">
+      <div id="inc-sightings-list" style="display:flex;flex-direction:column;gap:8px;">
         ${
           visibleSightings.length
             ? visibleSightings.map((s) => renderSightingCard(s)).join('')
@@ -795,31 +801,66 @@ Les visuals associades quedaran arxivades com a descartades (no tornaran a la sa
     };
   }
 
+  const bindSightingCardEvents = (rootEl) => {
+    rootEl.querySelectorAll('[data-sight-action]').forEach((btn) => {
+      btn.onclick = async () => {
+        const s = state.sightings.find((x) => x.id === btn.dataset.sightId);
+        if (!s) return;
+        const act = btn.dataset.sightAction;
+        if (act === 'validate') await syncService.applySightingLocal({ ...s, validation_status: 'validada' });
+        if (act === 'discard') await syncService.applySightingLocal({ ...s, validation_status: 'descartada' });
+        if (act === 'force') await syncService.applySightingLocal({ ...s, force_include: !s.force_include });
+      };
+    });
+
+    rootEl.querySelectorAll('[data-weight-id]').forEach((sel) => {
+      sel.onchange = async () => {
+        const s = state.sightings.find((x) => x.id === sel.dataset.weightId);
+        if (!s) return;
+        await syncService.applySightingLocal({ ...s, weight_multiplier: Number(sel.value) });
+      };
+    });
+  };
+
+  // Canvi de pestanya in-place (sense reescriure tot el panell ni fer saltar l'scroll)
   detailEl.querySelectorAll('[data-sight-tab]').forEach((btn) => {
     btn.onclick = () => {
-      state.activeSightingsTab = btn.dataset.sightTab;
-      renderDetailPanel(inc, sightings);
+      const nextTab = btn.dataset.sightTab;
+      state.activeSightingsTab = nextTab;
+
+      detailEl.querySelectorAll('[data-sight-tab]').forEach((tBtn) => {
+        tBtn.classList.toggle('active', tBtn.dataset.sightTab === nextTab);
+      });
+
+      const listHost = document.getElementById('inc-sightings-list');
+      if (!listHost) return;
+
+      const listData =
+        nextTab === 'pendent'
+          ? pendingSightings
+          : nextTab === 'descartada'
+            ? discardedSightings
+            : validatedSightings;
+
+      const emptyTxt =
+        nextTab === 'pendent'
+          ? 'Cap avís nou pendent de validació en aquest incident.'
+          : nextTab === 'descartada'
+            ? 'Cap visual descartada en aquest incident.'
+            : 'Cap visual validada encara en aquest incident.';
+
+      listHost.innerHTML = listData.length
+        ? listData.map((s) => renderSightingCard(s)).join('')
+        : `<p style="font-size:0.8rem;color:var(--text-muted);margin:4px 0;">${emptyTxt}</p>`;
+
+      bindSightingCardEvents(listHost);
     };
   });
 
-  detailEl.querySelectorAll('[data-sight-action]').forEach((btn) => {
-    btn.onclick = async () => {
-      const s = state.sightings.find((x) => x.id === btn.dataset.sightId);
-      if (!s) return;
-      const act = btn.dataset.sightAction;
-      if (act === 'validate') await syncService.applySightingLocal({ ...s, validation_status: 'validada' });
-      if (act === 'discard') await syncService.applySightingLocal({ ...s, validation_status: 'descartada' });
-      if (act === 'force') await syncService.applySightingLocal({ ...s, force_include: !s.force_include });
-    };
-  });
+  bindSightingCardEvents(detailEl);
 
-  detailEl.querySelectorAll('[data-weight-id]').forEach((sel) => {
-    sel.onchange = async () => {
-      const s = state.sightings.find((x) => x.id === sel.dataset.weightId);
-      if (!s) return;
-      await syncService.applySightingLocal({ ...s, weight_multiplier: Number(sel.value) });
-    };
-  });
+  // Restaurar la posició d'scroll exacta quan es re-renderitza el mateix incident
+  detailEl.scrollTop = savedScrollTop;
 }
 
 function renderSightingCard(s) {

@@ -69,7 +69,7 @@ body {
 
 .coord-grid {
   display: grid;
-  grid-template-columns: 330px 1fr 370px;
+  grid-template-columns: 330px 1fr 385px;
   height: calc(100dvh - 60px);
   overflow: hidden;
 }
@@ -77,10 +77,27 @@ body {
   background: var(--surface);
   border-right: 1px solid var(--border);
   overflow-y: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  overflow-anchor: none;
   padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.coord-sidebar::-webkit-scrollbar,
+.coord-detail::-webkit-scrollbar {
+  width: 6px;
+}
+.coord-sidebar::-webkit-scrollbar-track,
+.coord-detail::-webkit-scrollbar-track {
+  background: transparent;
+}
+.coord-sidebar::-webkit-scrollbar-thumb,
+.coord-detail::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 999px;
 }
 .coord-detail { border-right: none; border-left: 1px solid var(--border); }
 .coord-map-wrap { position: relative; display: flex; flex-direction: column; min-height: 360px; }
