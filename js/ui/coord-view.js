@@ -3,7 +3,7 @@
  * validació/ponderació/descart de visuals, agrupació d'entrades, gestió d'estats i exportació.
  * @project Guaita31T
  * @module ui/coord-view
- * @version 2.2.0
+ * @version 2.3.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -109,7 +109,7 @@ function buildShell(container) {
 
   document.getElementById('btn-new-incident').onclick = async () => {
     if (syncService.mode === 'supabase' && !authService.isAuthenticatedStaff()) {
-      openAuthModal();
+      openAuthModal('coord');
       return;
     }
     const title = prompt('Nom de la nova columna / incident:', 'Nova columna detectada');
@@ -146,7 +146,7 @@ function buildShell(container) {
   }
 
   const btnAuth = document.getElementById('btn-open-auth');
-  if (btnAuth) btnAuth.onclick = () => openAuthModal();
+  if (btnAuth) btnAuth.onclick = () => openAuthModal('coord');
 
   container.querySelectorAll('[data-layer]').forEach((btn) => {
     btn.onclick = () => mapEngine.setBaseLayer(btn.dataset.layer);
@@ -179,7 +179,7 @@ export function renderCoordView() {
         </div>
       </div>`;
     const btn = document.getElementById('coord-login-gate');
-    if (btn) btn.onclick = () => openAuthModal();
+    if (btn) btn.onclick = () => openAuthModal('coord');
     return;
   }
 
@@ -232,9 +232,14 @@ export function renderCoordView() {
           <div class="sighting-card pending">
             <div><strong>${s.observer_callsign}</strong> · ${s.azimuth_grid_deg.toFixed(1)}° UTM</div>
             <div style="font-size:0.74rem;color:var(--text-muted);">${s.smoke_cant?.alineacions || 'Sense observacions'}</div>
-            <button class="btn btn-forest btn-sm" data-assign-sight="${s.id}" ${!state.selectedIncidentId ? 'disabled' : ''}>
-              Assignar a l'incident seleccionat
-            </button>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">
+              <button class="btn btn-forest btn-sm" style="flex:1;" data-assign-sight="${s.id}" ${!state.selectedIncidentId ? 'disabled' : ''}>
+                Agrupar a l'actiu
+              </button>
+              <button class="btn btn-primary btn-sm" data-new-inc-from-sight="${s.id}" title="Crear un nou incident a partir d'aquesta visual">
+                + Nou incident
+              </button>
+            </div>
           </div>`
         )
         .join('')
@@ -246,6 +251,31 @@ export function renderCoordView() {
       if (!s || !state.selectedIncidentId) return;
       await syncService.applySightingLocal({ ...s, incident_id: state.selectedIncidentId });
       showToast(`Visual ${s.observer_callsign} agrupada a l'incident.`);
+    };
+  });
+
+  unEl.querySelectorAll('[data-new-inc-from-sight]').forEach((btn) => {
+    btn.onclick = async () => {
+      const s = state.sightings.find((x) => x.id === btn.dataset.newIncFromSight);
+      if (!s) return;
+      const defaultTitle = s.smoke_cant?.alineacions
+        ? `Columna — ${s.smoke_cant.alineacions.slice(0, 42)}`
+        : `Columna detectada per ${s.observer_callsign}`;
+      const title = prompt('Nom del nou incident:', defaultTitle);
+      if (!title) return;
+      try {
+        const inc = await syncService.pushIncident({
+          title,
+          sectorId: state.activeSectorFilter === 'ALL' ? 'METRO_NORD' : state.activeSectorFilter,
+          comarca: state.activeComarcaFilter === 'ALL' ? 'Vallès Occidental' : state.activeComarcaFilter
+        });
+        await syncService.applySightingLocal({ ...s, incident_id: inc.id });
+        state.selectedIncidentId = inc.id;
+        notifyState('incident_created_from_sighting');
+        showToast(`Incident ${inc.code} creat amb la visual de ${s.observer_callsign}.`);
+      } catch (err) {
+        showToast(`Error creant incident: ${err.message}`);
+      }
     };
   });
 

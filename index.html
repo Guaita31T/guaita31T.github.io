@@ -27,21 +27,23 @@
 
     <nav id="role-tabs" class="role-tabs hidden" aria-label="Selector de rol operatiu">
       <button class="role-tab" data-role="coord">Coordinació</button>
-      <button class="role-tab" data-role="field">Vigilant / PVI</button>
+      <button class="role-tab" data-role="field">Vigilant / Agent</button>
       <button class="role-tab" data-role="citizen">Ciutadà</button>
     </nav>
 
     <div class="topbar-actions">
       <span id="net-status" class="pill pill-online">En línia</span>
       <span id="outbox-badge" class="pill pill-warn hidden" title="Visuals pendents de sincronitzar">0 cua</span>
-      <button id="auth-btn" class="btn btn-ghost" title="Mode de sincronització / Accés professional">Accés Staff</button>
+      <button id="btn-login-agent" class="btn btn-ghost hidden" title="Accés personal per a Vigilants i Agents">Accés Agent</button>
+      <button id="btn-login-coord" class="btn btn-ghost hidden" title="Accés exclusiu Sala de Control / Coordinació">Accés Coordinació</button>
+      <button id="auth-user-btn" class="btn btn-ghost hidden" title="Perfil i tancament de sessió">Sessió</button>
       <button id="theme-toggle" class="btn btn-ghost" title="Canviar Mode Dia / Mode Nit">Mode Nit</button>
     </div>
   </header>
 
   <main id="app-main" class="app-main">
     <section id="view-coord" class="view-panel" aria-label="Tauler de Coordinació"></section>
-    <section id="view-field" class="view-panel" aria-label="Interfície Vigilant i Guaita"></section>
+    <section id="view-field" class="view-panel" aria-label="Interfície Vigilant i Agent"></section>
     <section id="view-citizen" class="view-panel" aria-label="Avís Ciutadà"></section>
   </main>
 

@@ -1,38 +1,39 @@
-.compass-dial {
-  position: relative;
-  width: 168px;
-  height: 168px;
-  margin: 4px auto;
-  border-radius: 50%;
-  border: 4px solid var(--forest-green);
-  background: var(--surface-alt);
+.bearing-summary {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: var(--surface-alt);
+  border: 1.5px solid var(--forest-green);
+  border-radius: 8px;
+  padding: 10px 12px;
 }
-.compass-ring {
-  position: absolute;
-  inset: 6px;
-  border-radius: 50%;
-  border: 1.5px dashed var(--border);
-  transition: transform 0.1s linear;
+.bearing-summary-main {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 1.15rem;
+  font-weight: 900;
+  color: var(--text);
 }
-.compass-n { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); font-weight: 900; color: var(--brand-red); font-size: 0.85rem; }
-.compass-needle {
-  position: absolute;
-  top: -10px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 0;
-  height: 0;
-  border-left: 8px solid transparent;
-  border-right: 8px solid transparent;
-  border-top: 14px solid var(--brand-red);
+.bearing-summary-sub {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  font-weight: 700;
 }
-.compass-readout { text-align: center; }
-.compass-deg { font-size: 1.85rem; font-weight: 900; line-height: 1; }
-.compass-sub { font-size: 0.72rem; color: var(--text-muted); font-weight: 700; }
-.compass-meta { text-align: center; font-size: 0.75rem; color: var(--text-muted); font-weight: 700; margin-top: 6px; }
+
+.manual-details {
+  margin-top: 10px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--surface-alt);
+}
+.manual-details summary {
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
 
 .hud-overlay {
   position: fixed;

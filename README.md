@@ -1,4 +1,4 @@
-#  Guaita31T (v2.2.0)
+# 🔥 Guaita31T (v2.3.0)
 
 **Aplicació Web Progressiva (PWA) per a la triangulació col·laborativa en temps real de columnes de fum i detecció primerenca d'incendis forestals en coordenades oficials ETRS89 UTM Fus 31T.**
 
@@ -6,11 +6,11 @@ Dissenyada específicament per al protocol operatiu del **Programa de Vigilànci
 
 ---
 
-##  Funcionalitats principals
+## 🚀 Funcionalitats principals
 
 ### 1. Control d'Accés per Rols (RBAC UI + Seguretat RLS)
 En mode producció (Supabase), l'aplicació adapta automàticament les vistes permeses segons la sessió iniciada:
-* **Sense sessió (Ciutadà):** Obre directament el flux ciutadà en 3 passos + avís del **112**. Les pestanyes de Coordinació i Vigilant/PVI queden ocultes i el rol `anon` no té permís de lectura sobre cap incident ni foto.
+* **Sense sessió (Ciutadà):** Obre directament el flux ciutadà en 3 passos + avís del **112**. Les pestanyes de Coordinació i Vigilant / Agent queden ocultes i el rol `anon` no té permís de lectura sobre cap incident ni foto.
 * **Vigilant / Professional (`tower`, `pvi`, `park_ranger`):** En iniciar sessió via **Accés Staff** (o amb `/?staff=1`), accedeix exclusivament a la vista de camp amb el seu indicatiu oficial bloquejat des de `public.profiles`.
 * **Coordinació / Sala de Control (`coord`):** Accés complet al tauler cartogràfic, validació/descart/reponderació de visuals, agrupació d'entrades, gestió d'estats i exportació (Ràdio/WhatsApp, ICGC, Maps, CSV, JSON, informe imprimible).
 * **Tancament de sessió segur:** En sortir, s'esborren automàticament les dades operatives en memòria i a IndexedDB, i es tanca el canal Realtime.
@@ -34,7 +34,7 @@ En mode producció (Supabase), l'aplicació adapta automàticament les vistes pe
 
 ---
 
-##  Desplegament i ús
+## 🛠️ Desplegament i ús
 
 ### A. Mode Producció en Temps Real (Supabase + PostGIS + RLS)
 1. Executa `supabase/01_schema_rls_realtime.sql` a **SQL Editor** de Supabase.
@@ -44,7 +44,7 @@ En mode producció (Supabase), l'aplicació adapta automàticament les vistes pe
    VALUES ('<USER_UID>', 'CECOR-BCN', 'coord', 'METRO_NORD');
    ```
 3. Configura `url` i `anonKey` a `js/config/supabase-config.js` i publica a **GitHub Pages**.
-4. **Accés ciutadà:** URL principal (`https://.../`). **Accés ràpid personal operatiu:** `https://.../?staff=1` o botó **Accés Staff**.
+4. **Accés ciutadà:** URL principal (`https://.../`). **Accés ràpid personal operatiu:** `https://.../?acc=agent` (Agents) o `https://.../?acc=coord` (Coordinació).
 
 ### B. Mode Simulador DIBA (sense servidor)
 Si `url` i `anonKey` a `js/config/supabase-config.js` es deixen buits, l'app habilita les 3 pestanyes en mode demostració local via `BroadcastChannel`.

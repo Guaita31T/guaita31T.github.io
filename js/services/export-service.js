@@ -3,7 +3,7 @@
  * enllaços directes a Google Maps i Vissir ICGC, descàrrega JSON/CSV i informe imprimible.
  * @project Guaita31T
  * @module services/export-service
- * @version 2.2.0
+ * @version 2.3.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -75,7 +75,7 @@ function triggerDownload(filename, content, mimeType) {
 export function exportIncidentJson(incident, sightings) {
   const payload = {
     exported_at: new Date().toISOString(),
-    system: 'Guaita31T v2.2.0',
+    system: 'Guaita31T v2.3.0',
     crs: 'ETRS89 / UTM zone 31N (EPSG:25831)',
     incident,
     sightings

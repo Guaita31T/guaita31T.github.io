@@ -1,9 +1,10 @@
 /**
- * @fileoverview Interfície de camp per a Vigilants, Torres Fixes, Unitats PVI i Guardes:
- * captura GPS/Torre, brúixola tàctica + visor HUD i protocol "Cant de columna" amb píndoles.
+ * @fileoverview Interfície de camp per a Vigilants / Agents, Torres Fixes i Guardes:
+ * captura GPS/Torre, visor de càmera HUD 3D (sense brúixola duplicada), Cant de columna
+ * i enviament directe a la safata d'entrada de Sala de Control (l'agrupació la fa Coordinació).
  * @project Guaita31T
  * @module ui/field-view
- * @version 2.2.0
+ * @version 2.3.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -31,7 +32,8 @@ const draft = {
   originUtmX: 425530,
   originUtmY: 4600000,
   gpsAcc: 12,
-  azimuthMag: 225.0,
+  azimuthMag: null,
+  pitchDeg: null,
   photoData: null,
   cant: {
     color: 'gris_fosc',
@@ -57,21 +59,29 @@ function renderPills(key, options, selectedValue) {
 }
 
 function updateLiveReadouts() {
-  const { gridDeg, convergenceDeg } = magneticToGridAzimuth(
-    draft.azimuthMag,
-    draft.originLat,
-    draft.originLon,
-    state.declinationDeg
-  );
-  const elDeg = document.getElementById('field-compass-deg');
-  const elGrid = document.getElementById('field-compass-grid');
-  const elRing = document.getElementById('field-compass-ring');
   const elUtm = document.getElementById('field-utm-readout');
+  if (elUtm) {
+    elUtm.textContent = `${formatUtm31T(draft.originUtmX, draft.originUtmY)} · ±${draft.gpsAcc} m`;
+  }
 
-  if (elDeg) elDeg.textContent = `${draft.azimuthMag.toFixed(1)}°`;
-  if (elGrid) elGrid.textContent = `UTM: ${gridDeg.toFixed(1)}° (γ ${convergenceDeg.toFixed(2)}°)`;
-  if (elRing) elRing.style.transform = `rotate(${-draft.azimuthMag}deg)`;
-  if (elUtm) elUtm.textContent = `${formatUtm31T(draft.originUtmX, draft.originUtmY)} · ±${draft.gpsAcc} m`;
+  const elMain = document.getElementById('field-bearing-main');
+  const elSub = document.getElementById('field-bearing-sub');
+  if (!elMain || !elSub) return;
+
+  if (draft.azimuthMag === null) {
+    elMain.textContent = 'Pendent de captura';
+    elSub.textContent = 'Prem el botó de càmera HUD i apunta a la base de la columna de fum';
+  } else {
+    const { gridDeg, convergenceDeg } = magneticToGridAzimuth(
+      draft.azimuthMag,
+      draft.originLat,
+      draft.originLon,
+      state.declinationDeg
+    );
+    elMain.textContent = `${gridDeg.toFixed(1)}° UTM`;
+    const pitchInfo = draft.pitchDeg != null ? ` · Incl: ${draft.pitchDeg.toFixed(0)}°` : '';
+    elSub.textContent = `Magnètic: ${draft.azimuthMag.toFixed(1)}° (γ ${convergenceDeg.toFixed(2)}°)${pitchInfo}`;
+  }
 }
 
 export function renderFieldView() {
@@ -82,35 +92,31 @@ export function renderFieldView() {
     container.innerHTML = `
       <div class="mobile-shell">
         <div class="card" style="text-align:center;padding:24px;">
-          <h2 style="margin:0 0 8px 0;">Accés exclusiu per a Personal Operatiu</h2>
+          <h2 style="margin:0 0 8px 0;">Accés exclusiu per a Vigilants / Agents</h2>
           <p style="font-size:0.88rem;color:var(--text-muted);margin:0 0 14px 0;">
-            Inicia sessió amb el teu compte de Torre, Unitat PVI o Guarda de Parc per enviar visuals oficials.
+            Inicia sessió amb el teu usuari personal d'Agent, Torre de guaita o Guarda de Parc per enviar visuals a Sala de Control.
           </p>
-          <button id="field-login-gate" class="btn btn-forest">Iniciar sessió professional</button>
+          <button id="field-login-gate" class="btn btn-forest">Accés Agent</button>
         </div>
       </div>`;
     const btn = document.getElementById('field-login-gate');
-    if (btn) btn.onclick = () => openAuthModal();
+    if (btn) btn.onclick = () => openAuthModal('agent');
     return;
   }
 
   const lockProfileFields = syncService.mode === 'supabase' && !authService.isCoordinator();
-
-  const incidentOptions = state.incidents
-    .map((inc) => `<option value="${inc.id}" ${inc.id === state.selectedIncidentId ? 'selected' : ''}>${inc.code} — ${inc.title}</option>`)
-    .join('');
 
   container.innerHTML = `
     <div class="mobile-shell">
       <div class="card">
         <div class="card-title">1. Identificació i Posició (ETRS89 UTM 31T)</div>
         <div class="form-grid">
-          <label class="field-lbl">Indicatiu / Unitat
-            <input id="f-callsign" type="text" value="${state.fieldProfile.callsign}" ${lockProfileFields ? 'readonly title="Assignat pel perfil oficial"' : ''} />
+          <label class="field-lbl">Indicatiu / Agent
+            <input id="f-callsign" type="text" value="${state.fieldProfile.callsign}" ${lockProfileFields ? 'readonly title="Assignat pel teu usuari oficial"' : ''} />
           </label>
           <label class="field-lbl">Perfil observador
-            <select id="f-role" ${lockProfileFields ? 'disabled title="Assignat pel perfil oficial"' : ''}>
-              <option value="pvi" ${state.fieldProfile.observerRole === 'pvi' ? 'selected' : ''}>Unitat mòbil PVI</option>
+            <select id="f-role" ${lockProfileFields ? 'disabled title="Assignat pel teu usuari oficial"' : ''}>
+              <option value="pvi" ${state.fieldProfile.observerRole === 'pvi' ? 'selected' : ''}>Vigilant / Agent</option>
               <option value="tower" ${state.fieldProfile.observerRole === 'tower' ? 'selected' : ''}>Torre / Guaita fixa</option>
               <option value="park_ranger" ${state.fieldProfile.observerRole === 'park_ranger' ? 'selected' : ''}>Guarda de Parc</option>
             </select>
@@ -130,29 +136,28 @@ export function renderFieldView() {
       </div>
 
       <div class="card">
-        <div class="card-title">
-          <span>2. Brúixola Tàctica i Visor HUD</span>
-          <button id="btn-enable-compass" type="button" class="btn btn-secondary btn-sm">Activar Brúixola</button>
-        </div>
+        <div class="card-title">2. Captura de Rumb i Foto (Càmera HUD 3D)</div>
 
-        <div class="compass-dial">
-          <div class="compass-needle"></div>
-          <div id="field-compass-ring" class="compass-ring"><span class="compass-n">N</span></div>
-          <div class="compass-readout">
-            <div id="field-compass-deg" class="compass-deg">---</div>
-            <div id="field-compass-grid" class="compass-sub">UTM: ---</div>
+        <button id="btn-open-hud" type="button" class="btn btn-primary btn-lg" style="margin-bottom:10px;">
+          📷 Apuntar amb Càmera HUD i Capturar
+        </button>
+
+        <div class="bearing-summary">
+          <div>
+            <div id="field-bearing-main" class="bearing-summary-main">Pendent de captura</div>
+            <div id="field-bearing-sub" class="bearing-summary-sub"></div>
           </div>
+          ${draft.azimuthMag !== null ? '<span class="pill pill-official">Rumb llest</span>' : '<span class="pill pill-warn">Sense rumb</span>'}
         </div>
-        <div id="field-compass-meta" class="compass-meta">Mode: manual · Activa la brúixola 3D per a lectura sense gimbal lock</div>
 
-        <label class="field-lbl" style="margin-top:8px;">Ajust manual d'azimut magnètic (0–359.9°)
-          <input id="f-az-input" type="number" min="0" max="359.9" step="0.5" value="${draft.azimuthMag}" />
-        </label>
-
-        <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
-          <button id="btn-open-hud" type="button" class="btn btn-primary" style="flex:1;">📷 Obrir Visor Càmera HUD + Foto</button>
-        </div>
         ${draft.photoData ? `<img class="photo-thumb" style="margin-top:10px;" src="${draft.photoData}" alt="Captura HUD" />` : ''}
+
+        <details class="manual-details">
+          <summary>Introducció manual de rumb (alidada de torre o sense càmera)</summary>
+          <label class="field-lbl" style="margin-top:8px;">Azimut magnètic (0–359.9°)
+            <input id="f-az-input" type="number" min="0" max="359.9" step="0.5" value="${draft.azimuthMag ?? ''}" placeholder="Ex. 225.0" />
+          </label>
+        </details>
       </div>
 
       <div class="card">
@@ -177,14 +182,11 @@ export function renderFieldView() {
 
       <div class="card">
         <div class="card-title">4. Enviament a Sala de Control</div>
-        <label class="field-lbl" style="margin-bottom:10px;">Incident destí
-          <select id="f-incident">
-            <option value="">— Enviar sense agrupar (Coordinació l'assignarà) —</option>
-            ${incidentOptions}
-          </select>
-        </label>
+        <p style="font-size:0.8rem;color:var(--text-muted);margin:0 0 10px 0;">
+          La visual s'enviarà directament a la safata d'entrada de Coordinació, que l'agruparà a l'incident corresponent.
+        </p>
         <button id="btn-submit-field" type="button" class="btn btn-primary btn-lg">
-          ${state.online ? 'Enviar Visual en Temps Real' : 'Desar a la Cua Offline (Sincronització automàtica)'}
+          ${state.online ? 'Enviar Visual a Sala de Control' : 'Desar a la Cua Offline (Sincronització automàtica)'}
         </button>
       </div>
     </div>
@@ -205,26 +207,12 @@ export function renderFieldView() {
         updateLiveReadouts();
       }
     });
-    compassHud.subscribe(({ magDeg, pitchDeg, aimMode, sensorSource, interferenceWarning }) => {
-      if (magDeg != null && state.role === 'field') {
-        draft.azimuthMag = magDeg;
-        const inp = document.getElementById('f-az-input');
-        if (inp && document.activeElement !== inp) inp.value = magDeg;
-        updateLiveReadouts();
-        const metaEl = document.getElementById('field-compass-meta');
-        if (metaEl) {
-          const modeTxt = aimMode === 'camera' ? 'Càmera 3D (vertical)' : 'Pla (horitzontal)';
-          const warnTxt = interferenceWarning ? ' · ⚠️ Interferència magnètica' : '';
-          metaEl.textContent = `Mode: ${modeTxt} · Incl: ${pitchDeg}° · ${sensorSource}${warnTxt}`;
-        }
-      }
-    });
   }
 }
 
 function bindFieldEvents(container) {
   document.getElementById('f-callsign').onchange = (e) => {
-    state.fieldProfile.callsign = e.target.value.trim() || 'UNITAT';
+    state.fieldProfile.callsign = e.target.value.trim() || 'AGENT';
   };
   document.getElementById('f-role').onchange = (e) => {
     state.fieldProfile.observerRole = e.target.value;
@@ -275,21 +263,16 @@ function bindFieldEvents(container) {
     }
   };
 
-  document.getElementById('btn-enable-compass').onclick = async () => {
-    try {
-      await compassHud.requestAndStartCompass();
-      showToast('Brúixola tàctica activada.');
-    } catch (err) {
-      showToast(err.message);
-    }
-  };
-
   document.getElementById('f-az-input').oninput = (e) => {
-    const val = Number(e.target.value);
-    if (!Number.isNaN(val)) {
-      draft.azimuthMag = ((val % 360) + 360) % 360;
-      updateLiveReadouts();
+    if (e.target.value === '') {
+      draft.azimuthMag = null;
+    } else {
+      const val = Number(e.target.value);
+      if (!Number.isNaN(val)) {
+        draft.azimuthMag = ((val % 360) + 360) % 360;
+      }
     }
+    updateLiveReadouts();
   };
 
   document.getElementById('btn-open-hud').onclick = async () => {
@@ -299,10 +282,11 @@ function bindFieldEvents(container) {
       originUtmX: draft.originUtmX,
       originUtmY: draft.originUtmY,
       callsign: state.fieldProfile.callsign,
-      fallbackMagDeg: draft.azimuthMag
+      fallbackMagDeg: draft.azimuthMag ?? 0
     });
     if (result) {
       draft.azimuthMag = result.magDeg;
+      draft.pitchDeg = result.pitchDeg;
       draft.photoData = result.photoData;
       renderFieldView();
       showToast(`Visual HUD capturada: ${result.gridDeg.toFixed(1)}° UTM.`);
@@ -322,8 +306,13 @@ function bindFieldEvents(container) {
 
   document.getElementById('btn-submit-field').onclick = async () => {
     if (syncService.mode === 'supabase' && state.online && !authService.isAuthenticatedStaff()) {
-      openAuthModal();
-      showToast('Inicia sessió professional per enviar visuals oficials.');
+      openAuthModal('agent');
+      showToast('Inicia sessió amb el teu usuari d’Agent per enviar visuals.');
+      return;
+    }
+
+    if (draft.azimuthMag === null) {
+      showToast('Primer captura el rumb amb la càmera HUD (o introdueix-lo manualment).');
       return;
     }
 
@@ -334,12 +323,12 @@ function bindFieldEvents(container) {
       state.declinationDeg
     );
     const profile = ROLE_PROFILE[state.fieldProfile.observerRole] || ROLE_PROFILE.pvi;
-    const targetIncId = document.getElementById('f-incident').value || null;
     const utmCheck = latLonToUtm31T(draft.originLat, draft.originLon);
 
     try {
       await syncService.pushSighting({
-        incident_id: targetIncId,
+        // L'agrupació a un incident és competència exclusiva de Sala de Control / Coordinació
+        incident_id: null,
         observer_callsign: state.fieldProfile.callsign,
         observer_role: state.fieldProfile.observerRole,
         origin_lat: draft.originLat,
@@ -357,10 +346,16 @@ function bindFieldEvents(container) {
         photo_data: draft.photoData
       });
 
+      draft.azimuthMag = null;
+      draft.pitchDeg = null;
       draft.photoData = null;
       draft.cant.alineacions = '';
       notifyState('field_sighting_sent');
-      showToast(state.online ? 'Visual professional enviada a Coordinació.' : 'Visual desada a la cua offline.');
+      showToast(
+        state.online
+          ? 'Visual enviada a la safata de Sala de Control.'
+          : 'Visual desada a la cua offline.'
+      );
     } catch (err) {
       showToast(`Error enviant visual: ${err.message}`);
     }

@@ -1,9 +1,9 @@
 /**
- * @fileoverview Gestió de sessió Supabase i control d'accés basat en rols (RBAC) per a
- * Coordinació, Torres, PVI, Guardes i Ciutadà, amb neteja de caché local en tancar sessió.
+ * @fileoverview Gestió de sessió Supabase i control d'accés diferenciat per portal (Coordinació vs
+ * Vigilant / Agent), amb compte individual per agent i neteja segura en tancar sessió.
  * @project Guaita31T
  * @module services/auth-service
- * @version 2.2.0
+ * @version 2.3.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -89,19 +89,42 @@ export const authService = {
     return this.profile;
   },
 
-  async signIn(email, password) {
+  /**
+   * Inicia sessió validant el portal seleccionat ('coord' o 'agent').
+   * - Portal 'coord': exigeix estrictament role === 'coord'.
+   * - Portal 'agent': accepta agents individuals ('pvi', 'tower', 'park_ranger') i bloqueja 'coord'
+   *   o redirigeix segons el seu perfil oficial.
+   */
+  async signIn(email, password, expectedPortal = 'any') {
     const sb = getSupabaseClient();
     if (!sb) throw new Error('Supabase no està configurat.');
+
     const { data, error } = await sb.auth.signInWithPassword({ email, password });
     if (error) throw error;
     this.user = data.user;
+
     const profile = await this.loadProfile();
     if (!profile || !profile.is_active) {
       await sb.auth.signOut();
       this.user = null;
       this.profile = null;
-      throw new Error('Aquest compte no té un perfil operatiu actiu assignat a public.profiles.');
+      throw new Error('Aquest usuari no té un perfil operatiu actiu assignat a public.profiles.');
     }
+
+    if (expectedPortal === 'coord' && profile.role !== 'coord') {
+      await sb.auth.signOut();
+      this.user = null;
+      this.profile = null;
+      throw new Error('Aquest compte és de Vigilant / Agent. Entra pel botó "Accés Agent".');
+    }
+
+    if (expectedPortal === 'agent' && profile.role === 'coord') {
+      await sb.auth.signOut();
+      this.user = null;
+      this.profile = null;
+      throw new Error('Aquest compte és de Coordinació. Entra pel botó "Accés Coordinació".');
+    }
+
     notifyState('auth_signed_in');
     return this.profile;
   },
@@ -125,6 +148,17 @@ export const authService = {
 
   isCoordinator() {
     return Boolean(this.profile && this.profile.is_active && this.profile.role === 'coord');
+  },
+
+  getRoleDisplayName() {
+    if (!this.profile) return 'Ciutadà';
+    const map = {
+      coord: 'Coordinació',
+      pvi: 'Vigilant / Agent',
+      tower: 'Torre / Guaita',
+      park_ranger: 'Guarda de Parc'
+    };
+    return map[this.profile.role] || this.profile.role;
   },
 
   getAllowedViews(syncMode) {

@@ -52,7 +52,7 @@ const DELTA = [
 
 export const ROLE_PROFILE = {
   tower:       { baseWeight: 1.00, angularSigmaDeg: 1.5, defaultGpsAcc: 1.0,  label: 'Torre / Guaita fixa' },
-  pvi:         { baseWeight: 0.78, angularSigmaDeg: 3.0, defaultGpsAcc: 12.0, label: 'Unitat mòbil PVI' },
+  pvi:         { baseWeight: 0.78, angularSigmaDeg: 3.0, defaultGpsAcc: 12.0, label: 'Vigilant / Agent' },
   park_ranger: { baseWeight: 0.78, angularSigmaDeg: 3.0, defaultGpsAcc: 12.0, label: 'Guarda de Parc' },
   coord:       { baseWeight: 0.85, angularSigmaDeg: 2.0, defaultGpsAcc: 5.0,  label: 'Coordinació' },
   citizen:     { baseWeight: 0.35, angularSigmaDeg: 6.0, defaultGpsAcc: 25.0, label: 'Ciutadà' }

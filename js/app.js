@@ -1,9 +1,9 @@
 /**
  * @fileoverview Orquestrador principal de la PWA Guaita31T: registre Service Worker,
- * control d'accés per rols (RBAC), Mode Dia/Nit, autenticació Supabase i sincronització offline.
+ * accés diferenciat Coordinació vs Vigilant / Agent, Mode Dia/Nit i sincronització offline.
  * @project Guaita31T
  * @module app
- * @version 2.2.0
+ * @version 2.3.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -51,18 +51,34 @@ function updateNetworkIndicators() {
   }
 }
 
-function refreshAuthButton() {
-  const authBtn = document.getElementById('auth-btn');
-  if (!authBtn) return;
+function refreshAuthButtons() {
+  const btnAgent = document.getElementById('btn-login-agent');
+  const btnCoord = document.getElementById('btn-login-coord');
+  const btnUser = document.getElementById('auth-user-btn');
+  if (!btnAgent || !btnCoord || !btnUser) return;
+
   if (syncService.mode === 'simulator') {
-    authBtn.textContent = 'Simulador DIBA';
-    authBtn.onclick = () =>
+    btnAgent.classList.add('hidden');
+    btnCoord.classList.add('hidden');
+    btnUser.classList.remove('hidden');
+    btnUser.textContent = 'Simulador DIBA';
+    btnUser.onclick = () =>
       showToast('Mode Simulador actiu. Omple js/config/supabase-config.js per activar Supabase Live.');
+    return;
+  }
+
+  if (authService.isAuthenticatedStaff()) {
+    btnAgent.classList.add('hidden');
+    btnCoord.classList.add('hidden');
+    btnUser.classList.remove('hidden');
+    btnUser.textContent = `${authService.profile.callsign} · ${authService.getRoleDisplayName()}`;
+    btnUser.onclick = () => openAuthModal();
   } else {
-    authBtn.textContent = authService.profile
-      ? `${authService.profile.callsign} (${authService.profile.role.toUpperCase()})`
-      : 'Accés Staff';
-    authBtn.onclick = () => openAuthModal();
+    btnUser.classList.add('hidden');
+    btnAgent.classList.remove('hidden');
+    btnCoord.classList.remove('hidden');
+    btnAgent.onclick = () => openAuthModal('agent');
+    btnCoord.onclick = () => openAuthModal('coord');
   }
 }
 
@@ -70,7 +86,6 @@ function syncRoleNavigation() {
   const allowed = authService.getAllowedViews(syncService.mode);
   const nav = document.getElementById('role-tabs');
   if (nav) {
-    // Només mostrem la barra de pestanyes si el rol actual té més d'una vista permesa
     nav.classList.toggle('hidden', allowed.length <= 1);
   }
 
@@ -95,7 +110,7 @@ function switchRole(role) {
   if (!allowed.includes(role)) {
     showToast('No tens permisos per accedir a aquesta vista.');
     if (syncService.mode === 'supabase' && !authService.isAuthenticatedStaff()) {
-      openAuthModal();
+      openAuthModal(role === 'coord' ? 'coord' : 'agent');
     }
     return;
   }
@@ -105,7 +120,7 @@ function switchRole(role) {
 
 function renderActiveView() {
   updateNetworkIndicators();
-  refreshAuthButton();
+  refreshAuthButtons();
   syncRoleNavigation();
   if (state.role === 'coord') renderCoordView();
   if (state.role === 'field') renderFieldView();
@@ -159,10 +174,12 @@ async function bootstrap() {
   state.role = authService.getDefaultView(syncService.mode);
   renderActiveView();
 
-  // Accés directe a la pantalla de login mitjançant ?staff=1
+  // Enllaços directes per portal: ?acc=coord o ?acc=agent (compatible amb ?staff=1)
   const params = new URLSearchParams(window.location.search);
-  if (params.get('staff') === '1' && syncService.mode === 'supabase' && !authService.isAuthenticatedStaff()) {
-    openAuthModal();
+  const acc = params.get('acc');
+  if (syncService.mode === 'supabase' && !authService.isAuthenticatedStaff()) {
+    if (acc === 'coord') openAuthModal('coord');
+    else if (acc === 'agent' || params.get('staff') === '1') openAuthModal('agent');
   }
 }
 
