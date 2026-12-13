@@ -5,7 +5,7 @@
  * safata intel·ligent, suggeriment de torres per ràdio, KML/GeoJSON i auditoria forense.
  * @project Guaita31T
  * @module ui/coord-view
- * @version 3.1.0
+ * @version 3.2.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -412,8 +412,10 @@ Quedaran arxivades per auditoria i desapareixeran d'aquesta llista.`
       } else if (info.step === 1) {
         measureHud.innerHTML = `<span><strong>Punt A fixat</strong> (${formatUtm31T(info.pointA.utmX, info.pointA.utmY)}). Fes clic al punt destí (B).</span><button id="m-stop" type="button" class="btn btn-secondary btn-sm">Tancar</button>`;
       } else {
+        const abTxt = Number.isFinite(info.bearingAB) ? `${info.bearingAB.toFixed(1)}° UTM` : '—';
+        const baTxt = Number.isFinite(info.bearingBA) ? `${info.bearingBA.toFixed(1)}°` : '—';
         measureHud.innerHTML = `
-          <span><strong>${info.distLabel}</strong> · Rumb A→B: <strong>${info.bearingAB.toFixed(1)}° UTM</strong> (invers ${info.bearingBA.toFixed(1)}°)</span>
+          <span><strong>${info.distLabel}</strong> · Rumb A→B: <strong>${abTxt}</strong> (invers ${baTxt})</span>
           <div style="display:flex;gap:4px;">
             <button id="m-clear" type="button" class="btn btn-secondary btn-sm">Nova mida</button>
             <button id="m-stop" type="button" class="btn btn-secondary btn-sm">Tancar</button>
@@ -532,10 +534,16 @@ export function renderCoordView() {
   unEl.innerHTML = unassigned.length
     ? unassigned
         .map((s) => {
-          const match = suggestIncidentMatchForSighting(s, state.incidents);
+          const match = suggestIncidentMatchForSighting(s, state.incidents, 1500, state.sightings);
+          const matchSummary =
+            match?.matchType === 'single_ray_intersection'
+              ? `creuament estimat a ~${match.distanceKm} km · tall ${match.cutAngleDeg}°`
+              : match
+                ? `desv. ${match.angularDiffDeg}° (${match.perpDistM} m)`
+                : '';
           const matchHtml = match
             ? `<div class="match-box">
-                 <span>Coincideix amb <strong>${match.incidentCode}</strong> · desv. ${match.angularDiffDeg}° (${match.perpDistM} m)</span>
+                 <span>Coincideix amb <strong>${match.incidentCode}</strong> · ${matchSummary}</span>
                  <button class="btn btn-forest btn-sm" data-assign-target="${match.incidentId}" data-sight-id="${s.id}">
                    Agrupar a ${match.incidentCode}
                  </button>
@@ -659,21 +667,30 @@ function renderDetailPanel(inc, sightings) {
   const radioSuggest = suggestConfirmationTowers(inc, getActiveTowers(), sightings, 2);
   let muniInfo = tri.converged ? getCachedMunicipality(inc.calc_utm_x, inc.calc_utm_y) : null;
 
+  const cutAngleTxt = Number.isFinite(inc.max_cut_angle_deg) ? `${inc.max_cut_angle_deg.toFixed(1)}°` : '—';
   const alertsHtml = [
     tri.converged && tri.isPreliminary
       ? `<div class="banner-alert banner-prelim">TRIANGULACIÓ PRELIMINAR (NO CONFIRMADA): inclou avisos ciutadans pendents de validació. En validar-les o rebre una segona visual professional, passarà a Oficial.</div>`
       : '',
     inc.gdop_warning
-      ? `<div class="banner-alert banner-gdop">GEOMETRIA DESFAVORABLE (GDOP): angle de tall ${inc.max_cut_angle_deg.toFixed(1)}° (&lt; 15°). Demana una visual creuada.</div>`
+      ? `<div class="banner-alert banner-gdop">GEOMETRIA DESFAVORABLE (GDOP): angle de tall ${cutAngleTxt} (&lt; 15°). Demana una visual creuada.</div>`
       : '',
     tri.mode === 'official_divergent'
-      ? `<div class="banner-alert banner-gdop">VISUALS DIVERGENTS O PARAL·LELES: els raigs no es creuen davant dels observadors.</div>`
+      ? `<div class="banner-alert banner-gdop">${
+          tri.reason === 'too_far'
+            ? 'INTERSECCIÓ MASSA LLUNYANA (> 60 km): els raigs es creuen fora del rang operatiu. Revisa els rumbs o demana una visual més propera.'
+            : tri.reason === 'short_baseline'
+              ? 'LÍNIA BASE INSUFICIENT: els observadors són massa propers entre si respecte al marge GPS per calcular un creuament fiable.'
+              : 'VISUALS DIVERGENTS O PARAL·LELES: els raigs no es creuen davant dels observadors.'
+        }</div>`
       : '',
     tri.mode === 'preliminary_divergent'
       ? `<div class="banner-alert banner-gdop">${
           tri.reason === 'too_far'
             ? 'INTERSECCIÓ MASSA LLUNYANA (> 45 km): els rumbs ciutadans es creuen massa lluny. Verifica els graus o espera una visual de torre.'
-            : 'AVISOS DIVERGENTS O PARAL·LELS: les visuals ciutadanes no es creuen davant dels observadors (revisa els rumbs o si les posicions són massa properes).'
+            : tri.reason === 'short_baseline'
+              ? 'LÍNIA BASE INSUFICIENT: els avisos ciutadans provenen de posicions massa properes respecte al marge GPS per triangular.'
+              : 'AVISOS DIVERGENTS O PARAL·LELS: les visuals ciutadanes no es creuen davant dels observadors (revisa els rumbs o si les posicions són massa properes).'
         }</div>`
       : ''
   ].join('');
@@ -726,17 +743,24 @@ function renderDetailPanel(inc, sightings) {
     ? sightings
         .filter((s) => s.validation_status !== 'descartada')
         .map((s) => {
-          const { distanceM, bearingDeg } = utmDistanceAndBearing(
+          const { distanceM, bearingDeg, bearingValid } = utmDistanceAndBearing(
             s.origin_utm_x,
             s.origin_utm_y,
             inc.calc_utm_x,
             inc.calc_utm_y
           );
+          const distTxt = Number.isFinite(distanceM) ? `${(distanceM / 1000).toFixed(2)} km` : '—';
+          const obsAzTxt = Number.isFinite(s.azimuth_grid_deg) ? `${s.azimuth_grid_deg.toFixed(1)}°` : '—';
+          const realAzTxt = bearingValid && Number.isFinite(bearingDeg) ? `${bearingDeg.toFixed(1)}°` : '—';
+          const resTxt =
+            s.angular_residual_deg != null && Number.isFinite(s.angular_residual_deg)
+              ? `${s.angular_residual_deg}°`
+              : '—';
           return `<tr>
             <td><strong>${s.observer_callsign}</strong></td>
-            <td>${(distanceM / 1000).toFixed(2)} km</td>
-            <td>${s.azimuth_grid_deg.toFixed(1)}° / ${bearingDeg.toFixed(1)}°</td>
-            <td>${s.angular_residual_deg != null ? `${s.angular_residual_deg}°` : '—'}</td>
+            <td>${distTxt}</td>
+            <td>${obsAzTxt} / ${realAzTxt}</td>
+            <td>${resTxt}</td>
           </tr>`;
         })
         .join('')

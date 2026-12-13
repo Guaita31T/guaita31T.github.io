@@ -4,7 +4,7 @@
  * de distància i rumb UTM, selector de punt al mapa, raigs i el·lipse d'incertesa al 95%.
  * @project Guaita31T
  * @module map/map-engine
- * @version 2.9.0
+ * @version 3.2.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -24,6 +24,10 @@ import { getActiveTowers } from '../core/state.js';
 import { renderOfflineRadar } from './offline-radar.js';
 
 const RAY_LENGTH_M = 28000;
+
+function isFiniteLatLon(lat, lon) {
+  return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+}
 
 export const ICGC_LIMITS_WMS_URL =
   'https://geoserveis.icgc.cat/servei/catalunya/divisions-administratives/wms';
@@ -230,7 +234,9 @@ export class MapEngine {
   handleMapClick(ev) {
     const lat = ev.latlng.lat;
     const lon = ev.latlng.lng;
+    if (!isFiniteLatLon(lat, lon)) return;
     const utm = latLonToUtm31T(lat, lon);
+    if (!Number.isFinite(utm.utmX) || !Number.isFinite(utm.utmY)) return;
     const pt = {
       lat: Number(lat.toFixed(6)),
       lon: Number(lon.toFixed(6)),
@@ -274,9 +280,13 @@ export class MapEngine {
     }
 
     const [a, b] = this.measurePoints;
-    const { distanceM, bearingDeg } = utmDistanceAndBearing(a.utmX, a.utmY, b.utmX, b.utmY);
-    const backBearingDeg = (bearingDeg + 180) % 360;
+    if (!isFiniteLatLon(a.lat, a.lon) || !isFiniteLatLon(b.lat, b.lon)) return;
+    const { distanceM, bearingDeg, bearingValid } = utmDistanceAndBearing(a.utmX, a.utmY, b.utmX, b.utmY);
+    if (!Number.isFinite(distanceM)) return;
+    const validBearing = bearingValid && Number.isFinite(bearingDeg);
+    const backBearingDeg = validBearing ? (bearingDeg + 180) % 360 : NaN;
     const distLabel = distanceM >= 1000 ? `${(distanceM / 1000).toFixed(2)} km` : `${Math.round(distanceM)} m`;
+    const tooltipTxt = validBearing ? `${distLabel} · ${bearingDeg.toFixed(1)}° UTM` : `${distLabel} · —`;
 
     const line = L.polyline(
       [
@@ -287,7 +297,7 @@ export class MapEngine {
     ).addTo(this.measureLayer);
 
     line
-      .bindTooltip(`${distLabel} · ${bearingDeg.toFixed(1)}° UTM`, {
+      .bindTooltip(tooltipTxt, {
         permanent: true,
         direction: 'center',
         className: 'measure-tooltip'
@@ -313,6 +323,7 @@ export class MapEngine {
     this.towersLayer.clearLayers();
     const towers = getActiveTowers();
     for (const t of towers) {
+      if (!t || !isFiniteLatLon(t.lat, t.lon)) continue;
       L.circleMarker([t.lat, t.lon], {
         radius: 5,
         color: '#1B4332',
@@ -336,10 +347,20 @@ export class MapEngine {
     this.incidentLayer.clearLayers();
     const boundsPoints = [];
 
-    for (const s of sightings) {
-      if (s.validation_status === 'descartada') continue;
+    for (const s of sightings || []) {
+      if (!s || s.validation_status === 'descartada') continue;
+      if (
+        !isFiniteLatLon(s.origin_lat, s.origin_lon) ||
+        !Number.isFinite(s.origin_utm_x) ||
+        !Number.isFinite(s.origin_utm_y) ||
+        !Number.isFinite(s.azimuth_grid_deg)
+      ) {
+        continue;
+      }
+
       const profile = ROLE_PROFILE[s.observer_role] || ROLE_PROFILE.pvi;
-      const sigma = Number(s.angular_sigma_deg ?? profile.angularSigmaDeg);
+      const rawSigma = Number(s.angular_sigma_deg ?? profile.angularSigmaDeg);
+      const sigma = Number.isFinite(rawSigma) && rawSigma > 0 ? Math.min(30, rawSigma) : profile.angularSigmaDeg;
 
       const isPendingCitizen = s.observer_role === 'citizen' && s.validation_status === 'pendent';
       const color = s.is_outlier ? '#DC2626' : isPendingCitizen ? '#D97706' : '#1B4332';
@@ -354,26 +375,30 @@ export class MapEngine {
       const pRight = utm31TToLatLon(pRightUtm.utmX, pRightUtm.utmY);
       const pCenter = utm31TToLatLon(pCenterUtm.utmX, pCenterUtm.utmY);
 
-      L.polygon(
-        [
-          [s.origin_lat, s.origin_lon],
-          [pLeft.lat, pLeft.lon],
-          [pRight.lat, pRight.lon]
-        ],
-        {
-          color: 'transparent',
-          fillColor: color,
-          fillOpacity: isPendingCitizen ? 0.06 : 0.1
-        }
-      ).addTo(this.incidentLayer);
+      if (isFiniteLatLon(pLeft.lat, pLeft.lon) && isFiniteLatLon(pRight.lat, pRight.lon)) {
+        L.polygon(
+          [
+            [s.origin_lat, s.origin_lon],
+            [pLeft.lat, pLeft.lon],
+            [pRight.lat, pRight.lon]
+          ],
+          {
+            color: 'transparent',
+            fillColor: color,
+            fillOpacity: isPendingCitizen ? 0.06 : 0.1
+          }
+        ).addTo(this.incidentLayer);
+      }
 
-      L.polyline(
-        [
-          [s.origin_lat, s.origin_lon],
-          [pCenter.lat, pCenter.lon]
-        ],
-        { color, weight: isPendingCitizen ? 2 : 2.8, opacity, dashArray }
-      ).addTo(this.incidentLayer);
+      if (isFiniteLatLon(pCenter.lat, pCenter.lon)) {
+        L.polyline(
+          [
+            [s.origin_lat, s.origin_lon],
+            [pCenter.lat, pCenter.lon]
+          ],
+          { color, weight: isPendingCitizen ? 2 : 2.8, opacity, dashArray }
+        ).addTo(this.incidentLayer);
+      }
 
       L.circleMarker([s.origin_lat, s.origin_lon], {
         radius: 6,
@@ -394,12 +419,19 @@ export class MapEngine {
     }
 
     const tri = incident?.triangulation;
-    if (tri?.converged) {
+    if (
+      tri?.converged &&
+      isFiniteLatLon(tri.lat, tri.lon) &&
+      Number.isFinite(tri.utmX) &&
+      Number.isFinite(tri.utmY)
+    ) {
       const isPrelim = tri.isPreliminary;
       const strokeColor = isPrelim ? '#D97706' : '#C8102E';
 
-      const ellipseCoords = buildErrorEllipsePolygon(tri.utmX, tri.utmY, tri.errorEllipse);
-      if (ellipseCoords.length > 0) {
+      const ellipseCoords = buildErrorEllipsePolygon(tri.utmX, tri.utmY, tri.errorEllipse).filter(
+        ([eLat, eLon]) => isFiniteLatLon(eLat, eLon)
+      );
+      if (ellipseCoords.length >= 3) {
         L.polygon(ellipseCoords, {
           color: strokeColor,
           weight: 2.2,
@@ -408,6 +440,9 @@ export class MapEngine {
           fillOpacity: isPrelim ? 0.18 : 0.24
         }).addTo(this.incidentLayer);
       }
+
+      const cutTxt = Number.isFinite(tri.maxCutAngleDeg) ? `${tri.maxCutAngleDeg.toFixed(1)}°` : '—';
+      const uncTxt = Number.isFinite(tri.uncertaintyRadiusM) ? `±${tri.uncertaintyRadiusM} m` : '—';
 
       L.circleMarker([tri.lat, tri.lon], {
         radius: 9,
@@ -420,7 +455,7 @@ export class MapEngine {
           `<strong>${isPrelim ? 'TRIANGULACIÓ PRELIMINAR (NO CONFIRMADA)' : 'TRIANGULACIÓ OFICIAL'}</strong><br>
            ${incident.title}<br>
            <strong>${formatUtm31T(tri.utmX, tri.utmY)}</strong><br>
-           Incertesa 95%: ±${tri.uncertaintyRadiusM} m · Angle tall: ${tri.maxCutAngleDeg.toFixed(1)}°`
+           Incertesa 95%: ${uncTxt} · Angle tall: ${cutTxt}`
         )
         .addTo(this.incidentLayer);
 

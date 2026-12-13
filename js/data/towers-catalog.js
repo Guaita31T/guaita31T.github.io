@@ -3,7 +3,7 @@
  * (12 xarxa Collserola/AMB + 9 xarxa DIBA en ETRS89 UTM 31T) i estructura "Cant de columna" PVI.
  * @project Guaita31T
  * @module data/towers-catalog
- * @version 2.9.1
+ * @version 3.2.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -33,24 +33,37 @@ export function getSectorNameById(sectorId) {
   return SECTORS_CATALOG.find((s) => s.id === sectorId)?.name || sectorId || 'Metropolità Nord';
 }
 
-export function normalizeTowerRecord(raw) {
+export function toFiniteOrNull(val) {
+  if (val === null || val === undefined || typeof val === 'boolean') return null;
+  if (typeof val === 'string' && val.trim() === '') return null;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function normalizeTowerRecord(raw = {}) {
   const sectorId = raw.sector_id || raw.sectorId || 'METRO_NORD';
   const sectorName = raw.sector_name || raw.sectorName || getSectorNameById(sectorId);
 
-  let lat = raw.lat != null ? Number(raw.lat) : null;
-  let lon = raw.lon != null ? Number(raw.lon) : null;
-  let utmX = raw.utm_x != null ? Number(raw.utm_x) : null;
-  let utmY = raw.utm_y != null ? Number(raw.utm_y) : null;
+  let lat = toFiniteOrNull(raw.lat);
+  let lon = toFiniteOrNull(raw.lon);
+  let utmX = toFiniteOrNull(raw.utm_x);
+  let utmY = toFiniteOrNull(raw.utm_y);
 
-  if ((utmX == null || utmY == null || Number.isNaN(utmX) || Number.isNaN(utmY)) && lat != null && lon != null) {
+  if ((utmX === null || utmY === null) && lat !== null && lon !== null) {
     const conv = latLonToUtm31T(lat, lon);
-    utmX = Number(conv.utmX.toFixed(1));
-    utmY = Number(conv.utmY.toFixed(1));
-  } else if ((lat == null || lon == null || Number.isNaN(lat) || Number.isNaN(lon)) && utmX != null && utmY != null) {
+    if (Number.isFinite(conv.utmX) && Number.isFinite(conv.utmY)) {
+      utmX = Number(conv.utmX.toFixed(1));
+      utmY = Number(conv.utmY.toFixed(1));
+    }
+  } else if ((lat === null || lon === null) && utmX !== null && utmY !== null) {
     const conv = utm31TToLatLon(utmX, utmY);
-    lat = Number(conv.lat.toFixed(6));
-    lon = Number(conv.lon.toFixed(6));
+    if (Number.isFinite(conv.lat) && Number.isFinite(conv.lon)) {
+      lat = Number(conv.lat.toFixed(6));
+      lon = Number(conv.lon.toFixed(6));
+    }
   }
+
+  const elev = toFiniteOrNull(raw.elevation_m);
 
   return {
     id: raw.id,
@@ -61,13 +74,54 @@ export function normalizeTowerRecord(raw) {
     sectorName,
     sector_name: sectorName,
     comarca: String(raw.comarca || 'Vallès Occidental').trim(),
-    lat: Number(lat),
-    lon: Number(lon),
-    utm_x: Number(Number(utmX).toFixed(1)),
-    utm_y: Number(Number(utmY).toFixed(1)),
-    elevation_m: Number(raw.elevation_m ?? 0) || 0,
+    lat: lat !== null ? lat : null,
+    lon: lon !== null ? lon : null,
+    utm_x: utmX !== null ? Number(utmX.toFixed(1)) : null,
+    utm_y: utmY !== null ? Number(utmY.toFixed(1)) : null,
+    elevation_m: elev !== null ? elev : 0,
     is_active: raw.is_active !== false
   };
+}
+
+export function parseTowersCsv(csvText) {
+  const lines = String(csvText || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 2) return [];
+
+  const sep = lines[0].includes(';') ? ';' : ',';
+  const headers = lines[0].split(sep).map((h) => h.trim().toLowerCase().replace(/^"|"$/g, ''));
+  const idx = (name) => headers.indexOf(name);
+  const readCol = (cols, name) => {
+    const i = idx(name);
+    return i >= 0 && i < cols.length ? cols[i] : '';
+  };
+
+  const parsed = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cols = lines[i].split(sep).map((c) => c.trim().replace(/^"|"$/g, ''));
+    const code = readCol(cols, 'code');
+    const name = readCol(cols, 'name');
+    if (!code || !name) continue;
+
+    const sector_id = readCol(cols, 'sector_id') || 'METRO_NORD';
+    const comarca = readCol(cols, 'comarca') || 'Vallès Occidental';
+    const elev = toFiniteOrNull(readCol(cols, 'elevation_m'));
+    const elevation_m = elev !== null ? elev : 0;
+    const utm_x = toFiniteOrNull(readCol(cols, 'utm_x'));
+    const utm_y = toFiniteOrNull(readCol(cols, 'utm_y'));
+    const lat = toFiniteOrNull(readCol(cols, 'lat'));
+    const lon = toFiniteOrNull(readCol(cols, 'lon'));
+
+    const hasUtm = Number.isFinite(utm_x) && Number.isFinite(utm_y);
+    const hasLatLon = Number.isFinite(lat) && Number.isFinite(lon);
+
+    if (hasUtm || hasLatLon) {
+      parsed.push({ code, name, sector_id, comarca, elevation_m, utm_x, utm_y, lat, lon, is_active: true });
+    }
+  }
+  return parsed;
 }
 
 const RAW_TOWERS = [

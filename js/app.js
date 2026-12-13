@@ -238,4 +238,6 @@ async function bootstrap() {
   }
 }
 
-bootstrap();
+if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+  bootstrap();
+}

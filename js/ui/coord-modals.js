@@ -7,7 +7,7 @@
  * - Control de personal / agents sense SQL (public.profiles)
  * @project Guaita31T
  * @module ui/coord-modals
- * @version 3.1.1
+ * @version 3.2.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -26,11 +26,36 @@ import {
   magneticToGridAzimuth,
   utm31TToLatLon,
   latLonToUtm31T,
+  isValidUtm31T,
   formatUtm31T,
   ROLE_PROFILE
 } from '../core/geo-math.js';
 import { formatIncidentStatus } from '../core/labels.js';
-import { SECTORS_CATALOG, getAllComarques, getSectorNameById } from '../data/towers-catalog.js';
+import {
+  SECTORS_CATALOG,
+  getAllComarques,
+  getSectorNameById,
+  parseTowersCsv
+} from '../data/towers-catalog.js';
+
+export { parseTowersCsv };
+
+function validateUtm31TInput(utmX, utmY) {
+  if (!Number.isFinite(utmX) || !Number.isFinite(utmY)) {
+    return 'Coordenades UTM 31T no vàlides: cal introduir valors numèrics.';
+  }
+  if (isValidUtm31T(utmX, utmY)) return null;
+  if (utmX > 1000000 && utmY < 1000000) {
+    return 'Sembla que has intercanviat X (Est) i Y (Nord): X ha de tenir 6 dígits (100.000–900.000) i Y 7 dígits (3.500.000–5.500.000).';
+  }
+  if (utmX < 100000 || utmX > 900000) {
+    return 'Coordenada Est (X) fora del rang UTM 31T (100.000–900.000): comprova si hi ha un dígit de més o de menys.';
+  }
+  if (utmY < 3500000 || utmY > 5500000) {
+    return 'Coordenada Nord (Y) fora del rang UTM 31T (3.500.000–5.500.000): comprova si hi ha un dígit de més o de menys.';
+  }
+  return 'Coordenades fora del domini vàlid ETRS89 UTM Fus 31T.';
+}
 import { syncService } from '../services/sync-service.js';
 import { mapEngine } from '../map/map-engine.js';
 import { showToast } from '../app.js';
@@ -224,12 +249,21 @@ export function openRadioSightingModal(defaultIncidentId = null, prefill = null)
     const utmX = Number(inpX.value);
     const utmY = Number(inpY.value);
     const rawAz = Number(document.getElementById('r-azimuth').value);
-    if (Number.isNaN(utmX) || Number.isNaN(utmY) || Number.isNaN(rawAz) || rawAz < 0 || rawAz >= 360) {
-      showToast('Revisa les coordenades UTM i l’azimut (0–359.9°).');
+    const utmErr = validateUtm31TInput(utmX, utmY);
+    if (utmErr) {
+      showToast(utmErr);
+      return;
+    }
+    if (!Number.isFinite(rawAz) || rawAz < 0 || rawAz >= 360) {
+      showToast('Revisa l’azimut cantat (ha d’estar entre 0 i 359.9°).');
       return;
     }
 
     const ll = utm31TToLatLon(utmX, utmY);
+    if (!Number.isFinite(ll.lat) || !Number.isFinite(ll.lon)) {
+      showToast('No s’han pogut convertir les coordenades UTM 31T.');
+      return;
+    }
     const refMode = document.getElementById('r-ref').value;
     let magDeg = rawAz;
     let gridDeg = rawAz;
@@ -341,38 +375,7 @@ export function openMergeIncidentModal(sourceIncident) {
 /* ============================================================================
  * 3. GESTOR DINÀMIC DE TORRES I PUNTS DE GUAITA (+ CSV)
  * ========================================================================== */
-function parseTowersCsv(csvText) {
-  const lines = csvText
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  if (lines.length < 2) return [];
-
-  const sep = lines[0].includes(';') ? ';' : ',';
-  const headers = lines[0].split(sep).map((h) => h.trim().toLowerCase().replace(/^"|"$/g, ''));
-  const idx = (name) => headers.indexOf(name);
-
-  const parsed = [];
-  for (let i = 1; i < lines.length; i++) {
-    const cols = lines[i].split(sep).map((c) => c.trim().replace(/^"|"$/g, ''));
-    const code = cols[idx('code')] || '';
-    const name = cols[idx('name')] || '';
-    if (!code || !name) continue;
-
-    const sector_id = cols[idx('sector_id')] || 'METRO_NORD';
-    const comarca = cols[idx('comarca')] || 'Vallès Occidental';
-    const elevation_m = Number(cols[idx('elevation_m')] || 0) || 0;
-    const utm_x = idx('utm_x') >= 0 && cols[idx('utm_x')] ? Number(cols[idx('utm_x')]) : null;
-    const utm_y = idx('utm_y') >= 0 && cols[idx('utm_y')] ? Number(cols[idx('utm_y')]) : null;
-    const lat = idx('lat') >= 0 && cols[idx('lat')] ? Number(cols[idx('lat')]) : null;
-    const lon = idx('lon') >= 0 && cols[idx('lon')] ? Number(cols[idx('lon')]) : null;
-
-    if ((utm_x && utm_y) || (lat && lon)) {
-      parsed.push({ code, name, sector_id, comarca, elevation_m, utm_x, utm_y, lat, lon, is_active: true });
-    }
-  }
-  return parsed;
-}
+// parseTowersCsv importada i re-exportada des de data/towers-catalog.js
 
 export function openTowersManagerModal(editDraft = null) {
   const modal = getOrCreateModal('towers-manager-modal');
@@ -510,8 +513,9 @@ export function openTowersManagerModal(editDraft = null) {
     e.preventDefault();
     const utmX = Number(document.getElementById('tm-utmx').value);
     const utmY = Number(document.getElementById('tm-utmy').value);
-    if (Number.isNaN(utmX) || Number.isNaN(utmY)) {
-      showToast('Coordenades UTM 31T no vàlides.');
+    const utmErr = validateUtm31TInput(utmX, utmY);
+    if (utmErr) {
+      showToast(utmErr);
       return;
     }
     const sectorId = document.getElementById('tm-sector').value;
@@ -840,7 +844,7 @@ export function openStatsModal(sectorFilter = 'ALL') {
           ${st.topUnits.map((u) => `<tr><td>${u.callsign}</td><td>${ROLE_PROFILE[u.role]?.label || u.role}</td><td>${u.total}</td><td>${u.valid}</td><td>${u.outliers}</td></tr>`).join('')}
         </tbody>
       </table>
-      <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v3.1.1 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
+      <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v3.2.0 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
       <script>window.print();</script>
     </body></html>`);
     win.document.close();

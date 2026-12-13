@@ -4,13 +4,13 @@
  * d'ús responsable i enviament) amb pantalla completa de confirmació i accés prioritari al 112.
  * @project Guaita31T
  * @module ui/citizen-view
- * @version 3.0.1
+ * @version 3.2.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
-import { state } from '../core/state.js';
+import { state, isClosedStatus } from '../core/state.js';
 import { magneticToGridAzimuth, formatUtm31T, latLonToUtm31T } from '../core/geo-math.js';
 import { startGpsWatch } from '../hardware/geo-sensor.js';
 import { compassHud } from '../hardware/compass-hud.js';
@@ -358,7 +358,9 @@ function bindCitizenStepEvents() {
       state.declinationDeg
     );
     const tag = `CIUTADA-${String(Math.floor(100 + Math.random() * 900))}`;
-    const activeInc = state.incidents.find((i) => i.id === state.selectedIncidentId);
+    const activeInc = state.incidents.find(
+      (i) => i.id === state.selectedIncidentId && !isClosedStatus(i.status)
+    );
     const targetIncId = syncService.mode === 'simulator' && activeInc ? activeInc.id : null;
 
     try {

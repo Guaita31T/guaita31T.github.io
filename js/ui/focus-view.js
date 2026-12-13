@@ -4,7 +4,7 @@
  * i mòbil (obertura directa a OsmAnd/OruxMaps via geo: + GPS en directe).
  * @project Guaita31T
  * @module ui/focus-view
- * @version 3.1.1
+ * @version 3.2.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -37,7 +37,7 @@ function escapeXml(str = '') {
 function downloadSingleFocusGpx({ lat, lon, radiusM, code, muni, utmText }) {
   const desc = `${code}${muni ? ` · ${muni}` : ''} | ETRS89 ${utmText}${radiusM > 0 ? ` (±${Math.round(radiusM)} m)` : ''}`;
   const gpx = `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Guaita31T v3.1.1" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="Guaita31T v3.2.0" xmlns="http://www.topografix.com/GPX/1/1">
   <metadata>
     <name>${escapeXml(`Guaita31T · ${code}`)}</name>
     <time>${new Date().toISOString()}</time>
@@ -244,10 +244,13 @@ export function renderFocusView(focusData) {
   document.getElementById('focus-btn-gps').onclick = async () => {
     try {
       const fix = await startGpsWatch();
-      const { distanceM, bearingDeg } = utmDistanceAndBearing(fix.utmX, fix.utmY, utm.utmX, utm.utmY);
+      const { distanceM, bearingDeg, bearingValid } = utmDistanceAndBearing(fix.utmX, fix.utmY, utm.utmX, utm.utmY);
       const distEl = document.getElementById('focus-gps-dist');
       if (distEl) {
-        distEl.textContent = `Distància en línia recta al focus: ${(distanceM / 1000).toFixed(2)} km · Rumb ${bearingDeg.toFixed(0)}° UTM (±${fix.accuracyM} m GPS)`;
+        const distTxt = Number.isFinite(distanceM) ? `${(distanceM / 1000).toFixed(2)} km` : '—';
+        const bearingTxt =
+          bearingValid && Number.isFinite(bearingDeg) ? `${bearingDeg.toFixed(0)}° UTM` : '— (sobre el focus)';
+        distEl.textContent = `Distància en línia recta al focus: ${distTxt} · Rumb ${bearingTxt} (±${fix.accuracyM} m GPS)`;
         distEl.classList.remove('hidden');
       }
 

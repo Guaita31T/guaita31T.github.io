@@ -20,7 +20,7 @@ export const state = {
   demoMode: false,
   soundAlertsEnabled: true,
   lastIncomingSightingTs: 0,
-  online: navigator.onLine,
+  online: typeof navigator !== 'undefined' ? navigator.onLine : true,
   declinationDeg: DEFAULT_DECLINATION_DEG,
   activeSectorFilter: 'ALL',
   activeComarcaFilter: 'ALL',
