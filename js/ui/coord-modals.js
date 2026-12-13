@@ -7,7 +7,7 @@
  * - Control de personal / agents sense SQL (public.profiles)
  * @project Guaita31T
  * @module ui/coord-modals
- * @version 3.2.4
+ * @version 3.2.5
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -391,6 +391,12 @@ export function openTowersManagerModal(editDraft = null) {
     utm_y: '',
     elevation_m: ''
   };
+  const selectedSectorId = d.sectorId || d.sector_id || 'METRO_NORD';
+  const baseComarques = getAllComarques();
+  const comarcaOptions =
+    d.comarca && !baseComarques.includes(d.comarca)
+      ? [d.comarca, ...baseComarques]
+      : baseComarques;
 
   modal.innerHTML = `
     <div class="card modal-card" style="max-width:760px;max-height:88dvh;overflow-y:auto;">
@@ -401,7 +407,7 @@ export function openTowersManagerModal(editDraft = null) {
 
       <form id="tm-form" class="sub-card" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
         <div style="font-size:0.8rem;font-weight:800;color:var(--forest-green);">
-          ${d.id ? `Editant punt fix: ${d.code}` : 'Afegir nou punt fix o torre temporal (Pla Alfa)'}
+          ${d.id ? `Editant punt fix: ${d.code}` : 'Afegir nova torre o punt fix'}
         </div>
         <div class="form-grid-3">
           <label class="field-lbl">Codi (indicatiu)
@@ -417,12 +423,12 @@ export function openTowersManagerModal(editDraft = null) {
         <div class="form-grid-4">
           <label class="field-lbl">Sector
             <select id="tm-sector">
-              ${SECTORS_CATALOG.map((s) => `<option value="${s.id}" ${d.sectorId === s.id ? 'selected' : ''}>${s.name}</option>`).join('')}
+              ${SECTORS_CATALOG.map((s) => `<option value="${s.id}" ${selectedSectorId === s.id ? 'selected' : ''}>${s.name}</option>`).join('')}
             </select>
           </label>
           <label class="field-lbl">Comarca
             <select id="tm-comarca">
-              ${getAllComarques().map((c) => `<option value="${c}" ${d.comarca === c ? 'selected' : ''}>${c}</option>`).join('')}
+              ${comarcaOptions.map((c) => `<option value="${c}" ${d.comarca === c ? 'selected' : ''}>${c}</option>`).join('')}
             </select>
           </label>
           <label class="field-lbl">UTM 31T Est (X)
@@ -461,10 +467,10 @@ export function openTowersManagerModal(editDraft = null) {
               .map(
                 (t) => `
                 <tr style="${t.is_active === false ? 'opacity:0.55;' : ''}">
-                  <td><strong>${t.code}</strong></td>
-                  <td>${t.name} <span style="color:var(--text-muted);">(${t.elevation_m} m)</span></td>
+                  <td style="white-space:nowrap;"><strong>${t.code}</strong></td>
+                  <td>${t.name} <span style="color:var(--text-muted);white-space:nowrap;">(${t.elevation_m}&nbsp;m)</span></td>
                   <td>${t.sectorName}<br><span style="color:var(--text-muted);font-size:0.72rem;">${t.comarca}</span></td>
-                  <td style="font-family:ui-monospace,monospace;font-size:0.74rem;">${Math.round(t.utm_x)} E · ${Math.round(t.utm_y)} N</td>
+                  <td style="font-family:ui-monospace,monospace;font-size:0.74rem;white-space:nowrap;">${Number.isFinite(t.utm_x) ? `${Math.round(t.utm_x)} E` : '—'} · ${Number.isFinite(t.utm_y) ? `${Math.round(t.utm_y)} N` : '—'}</td>
                   <td>
                     <button type="button" class="btn btn-sm ${t.is_active !== false ? 'btn-forest' : 'btn-secondary'}" data-tm-toggle="${t.id}">
                       ${t.is_active !== false ? 'Activa' : 'Inactiva'}
@@ -845,7 +851,7 @@ export function openStatsModal(sectorFilter = 'ALL') {
           ${st.topUnits.map((u) => `<tr><td>${u.callsign}</td><td>${ROLE_PROFILE[u.role]?.label || u.role}</td><td>${u.total}</td><td>${u.valid}</td><td>${u.outliers}</td></tr>`).join('')}
         </tbody>
       </table>
-      <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v3.2.4 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
+      <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v3.2.5 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
       <script>window.print();</script>
     </body></html>`);
     win.document.close();
