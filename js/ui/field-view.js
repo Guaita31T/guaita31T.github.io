@@ -1,10 +1,10 @@
 /**
  * @fileoverview Interfície de camp per a Vigilants / Agents, Torres Fixes i Guardes:
- * captura GPS/Torre, visor de càmera HUD 3D (sense brúixola duplicada), Cant de columna
+ * captura GPS/Torre, visor de càmera HUD 3D (sense brúixola duplicada), descripció opcional de la columna
  * i enviament directe a la safata d'entrada de Sala de Control (l'agrupació la fa Coordinació).
  * @project Guaita31T
  * @module ui/field-view
- * @version 2.9.0
+ * @version 3.2.4
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -27,6 +27,27 @@ import { showSubmissionConfirmation } from './confirm-overlay.js';
 import { showToast } from '../app.js';
 
 let initialized = false;
+function createEmptySmokeDescription() {
+  return {
+    color: '',
+    evolucio: '',
+    forma: '',
+    densitat: '',
+    baseFocus: '',
+    tipusAparent: '',
+    alineacions: ''
+  };
+}
+
+function buildCleanSmokePayload(cant) {
+  const out = {};
+  for (const [k, v] of Object.entries(cant || {})) {
+    const trimmed = typeof v === 'string' ? v.trim() : v;
+    if (trimmed) out[k] = trimmed;
+  }
+  return out;
+}
+
 const draft = {
   originLat: 41.548,
   originLon: 2.107,
@@ -36,17 +57,7 @@ const draft = {
   azimuthMag: null,
   pitchDeg: null,
   photoData: null,
-  cant: {
-    color: 'gris_fosc',
-    evolucio: 'augment',
-    forma: 'inclinada',
-    ventDir: 'NE',
-    densitat: 'mitjana',
-    baseFocus: 'unic',
-    distanciaEst: '5-10km',
-    tipusAparent: 'forestal',
-    alineacions: ''
-  }
+  cant: createEmptySmokeDescription()
 };
 
 function renderPills(key, options, selectedValue) {
@@ -54,7 +65,8 @@ function renderPills(key, options, selectedValue) {
     .map((opt) => {
       const val = typeof opt === 'string' ? opt : opt.value;
       const lbl = typeof opt === 'string' ? opt : opt.label;
-      return `<button type="button" class="choice-pill ${selectedValue === val ? 'selected' : ''}" data-cant-key="${key}" data-cant-val="${val}">${lbl}</button>`;
+      const isSelected = selectedValue === val;
+      return `<button type="button" class="choice-pill ${isSelected ? 'selected' : ''}" aria-pressed="${isSelected ? 'true' : 'false'}" data-cant-key="${key}" data-cant-val="${val}">${lbl}</button>`;
     })
     .join('');
 }
@@ -162,18 +174,16 @@ export function renderFieldView() {
       </div>
 
       <div class="card">
-        <div class="card-title">3. Cant de Columna (Protocol PVI)</div>
+        <div class="card-title">3. Descripció de la columna (opcional)</div>
+        <p style="font-size:0.76rem;color:var(--text-muted);margin:0 0 10px 0;">
+          Marca només el que vegis clarament (pots tornar a prémer un botó per desmarcar-lo).
+        </p>
         <div style="display:flex;flex-direction:column;gap:10px;">
           <div><label class="field-lbl">Color</label><div class="pill-group">${renderPills('color', SMOKE_CANT_OPTIONS.color, draft.cant.color)}</div></div>
           <div><label class="field-lbl">Evolució (Tendència)</label><div class="pill-group">${renderPills('evolucio', SMOKE_CANT_OPTIONS.evolucio, draft.cant.evolucio)}</div></div>
           <div><label class="field-lbl">Forma</label><div class="pill-group">${renderPills('forma', SMOKE_CANT_OPTIONS.forma, draft.cant.forma)}</div></div>
-          <div id="wind-dir-wrap" class="${draft.cant.forma === 'inclinada' ? '' : 'hidden'}">
-            <label class="field-lbl">Direcció cap on tomba el vent</label>
-            <div class="pill-group">${renderPills('ventDir', SMOKE_CANT_OPTIONS.ventDir, draft.cant.ventDir)}</div>
-          </div>
           <div><label class="field-lbl">Densitat</label><div class="pill-group">${renderPills('densitat', SMOKE_CANT_OPTIONS.densitat, draft.cant.densitat)}</div></div>
-          <div><label class="field-lbl">Base / Focus</label><div class="pill-group">${renderPills('baseFocus', SMOKE_CANT_OPTIONS.baseFocus, draft.cant.baseFocus)}</div></div>
-          <div><label class="field-lbl">Distància estimada</label><div class="pill-group">${renderPills('distanciaEst', SMOKE_CANT_OPTIONS.distanciaEst, draft.cant.distanciaEst)}</div></div>
+          <div><label class="field-lbl">Base visible</label><div class="pill-group">${renderPills('baseFocus', SMOKE_CANT_OPTIONS.baseFocus, draft.cant.baseFocus)}</div></div>
           <div><label class="field-lbl">Tipus aparent</label><div class="pill-group">${renderPills('tipusAparent', SMOKE_CANT_OPTIONS.tipusAparent, draft.cant.tipusAparent)}</div></div>
           <label class="field-lbl">Alineacions / Referències
             <input id="f-alineacions" type="text" value="${draft.cant.alineacions}" placeholder="Ex. darrere carena X, a l'esquerra de torre elèctrica" />
@@ -296,8 +306,14 @@ function bindFieldEvents(container) {
 
   container.querySelectorAll('[data-cant-key]').forEach((btn) => {
     btn.onclick = () => {
-      draft.cant[btn.dataset.cantKey] = btn.dataset.cantVal;
-      renderFieldView();
+      const key = btn.dataset.cantKey;
+      const val = btn.dataset.cantVal;
+      draft.cant[key] = draft.cant[key] === val ? '' : val;
+      container.querySelectorAll(`[data-cant-key="${key}"]`).forEach((el) => {
+        const active = el.dataset.cantVal === draft.cant[key];
+        el.classList.toggle('selected', active);
+        el.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
     };
   });
 
@@ -343,7 +359,7 @@ function bindFieldEvents(container) {
         azimuth_grid_deg: Number(gridDeg.toFixed(1)),
         angular_sigma_deg: profile.angularSigmaDeg,
         validation_status: 'validada',
-        smoke_cant: { ...draft.cant },
+        smoke_cant: buildCleanSmokePayload(draft.cant),
         photo_data: draft.photoData
       });
 
@@ -359,7 +375,7 @@ function bindFieldEvents(container) {
       draft.azimuthMag = null;
       draft.pitchDeg = null;
       draft.photoData = null;
-      draft.cant.alineacions = '';
+      draft.cant = createEmptySmokeDescription();
       notifyState('field_sighting_sent');
 
       showSubmissionConfirmation({

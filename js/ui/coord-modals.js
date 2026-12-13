@@ -7,7 +7,7 @@
  * - Control de personal / agents sense SQL (public.profiles)
  * @project Guaita31T
  * @module ui/coord-modals
- * @version 3.2.3
+ * @version 3.2.4
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -187,7 +187,7 @@ export function openRadioSightingModal(defaultIncidentId = null, prefill = null)
           </label>
         </div>
 
-        <label class="field-lbl">Observacions / Cant de columna (opcional)
+        <label class="field-lbl">Observacions de la columna (opcional)
           <input id="r-notes" type="text" value="${draft.notes}" placeholder="Ex. fum gris fosc en augment rere carena" />
         </label>
 
@@ -845,7 +845,7 @@ export function openStatsModal(sectorFilter = 'ALL') {
           ${st.topUnits.map((u) => `<tr><td>${u.callsign}</td><td>${ROLE_PROFILE[u.role]?.label || u.role}</td><td>${u.total}</td><td>${u.valid}</td><td>${u.outliers}</td></tr>`).join('')}
         </tbody>
       </table>
-      <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v3.2.3 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
+      <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v3.2.4 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
       <script>window.print();</script>
     </body></html>`);
     win.document.close();

@@ -150,19 +150,19 @@ export function buildDemoScenariosPayload() {
       incidentId: inc1Id, callsign: tL.code, role: 'tower',
       originLat: tL.lat, originLon: tL.lon, targetLat: fire1.lat, targetLon: fire1.lon,
       errorDeg: 0.4, gpsAcc: 1, minutesAgo: 7,
-      smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'inclinada', ventDir: 'NE', densitat: 'densa', baseFocus: 'unic', distanciaEst: '5-10km', tipusAparent: 'forestal', alineacions: 'Rere carena Cerdanyola, direcció Sant Quirze' }
+      smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'inclinada', densitat: 'densa', baseFocus: 'unic', tipusAparent: 'forestal', alineacions: 'Rere carena Cerdanyola, direcció Sant Quirze' }
     }),
     makeDemoSighting({
       incidentId: inc1Id, callsign: tM.code, role: 'tower',
       originLat: tM.lat, originLon: tM.lon, targetLat: fire1.lat, targetLon: fire1.lon,
       errorDeg: -0.6, gpsAcc: 1, minutesAgo: 5,
-      smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'inclinada', ventDir: 'NE', densitat: 'mitjana', baseFocus: 'unic', distanciaEst: '5-10km', tipusAparent: 'forestal', alineacions: 'A la dreta de Sabadell sud' }
+      smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'inclinada', densitat: 'mitjana', baseFocus: 'unic', tipusAparent: 'forestal', alineacions: 'A la dreta de Sabadell sud' }
     }),
     makeDemoSighting({
       incidentId: inc1Id, callsign: 'AG-MN-01', role: 'pvi',
       originLat: 41.5410, originLon: 2.1380, targetLat: fire1.lat, targetLon: fire1.lon,
       errorDeg: 1.1, gpsAcc: 8, minutesAgo: 3,
-      smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'bolet', densitat: 'densa', baseFocus: 'unic', distanciaEst: '5-10km', tipusAparent: 'forestal', alineacions: 'Vessant nord autopista AP-7' }
+      smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'bolet', densitat: 'densa', baseFocus: 'unic', tipusAparent: 'forestal', alineacions: 'Vessant nord autopista AP-7' }
     }),
     makeDemoSighting({
       incidentId: inc1Id, callsign: 'CIUTADA-842', role: 'citizen',
@@ -352,7 +352,7 @@ function getTourSteps() {
       selector: '#coord-sightings-card',
       badge: 'MODERACIÓ I BLINDATGE CIUTADÀ',
       title: 'Visuals classificades en 3 pestanyes i control de pes',
-      body: 'Les visuals s’organitzen en Validades, Nous avisos i Descartades (restaurables). A cada visual hi veus el protocol «Cant de Columna» (PVI), la fotografia amb segell HUD i un selector de pes estadístic (×0,25 a ×2,0).',
+      body: 'Les visuals s’organitzen en Validades, Nous avisos i Descartades (restaurables). A cada visual hi veus la descripció de la columna de fum, la fotografia amb segell HUD i un selector de pes estadístic (×0,25 a ×2,0).',
       tip: 'Fixa’t que hi ha «1 nou avís» ciutadà (CIUTADA-842): queda aïllat en discontínua perquè mai no alteri una Triangulació Oficial.'
     },
     {

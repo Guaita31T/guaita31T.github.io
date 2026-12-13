@@ -1,9 +1,9 @@
 /**
  * @fileoverview Diccionari centralitzat d'etiquetes llegibles en català (sense barres baixes)
- * per a estats d'incident, validacions i protocol "Cant de columna" PVI.
+ * per a estats d'incident, validacions i descripció de columna de fum.
  * @project Guaita31T
  * @module core/labels
- * @version 2.6.0
+ * @version 3.2.4
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -78,8 +78,8 @@ export function formatSmokeCantSummary(cant = {}) {
     formatCantValue(cant.color),
     formatCantValue(cant.evolucio),
     formatCantValue(cant.forma),
-    cant.ventDir ? `Vent → ${cant.ventDir}` : '',
     formatCantValue(cant.densitat),
+    formatCantValue(cant.baseFocus),
     formatCantValue(cant.tipusAparent)
   ]
     .filter(Boolean)

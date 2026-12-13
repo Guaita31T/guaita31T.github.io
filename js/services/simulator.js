@@ -95,21 +95,21 @@ export async function loadDibaDemoScenarios() {
     incidentId: inc1.id, callsign: tL.code, role: 'tower',
     originLat: tL.lat, originLon: tL.lon,
     targetLat: fire1.lat, targetLon: fire1.lon, errorDeg: 0.4, gpsAcc: 1, minutesAgo: 6,
-    smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'inclinada', ventDir: 'NE', densitat: 'densa', baseFocus: 'unic', distanciaEst: '5-10km', tipusAparent: 'forestal', alineacions: 'Rere carena Cerdanyola, direcció Sant Quirze' }
+    smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'inclinada', densitat: 'densa', baseFocus: 'unic', tipusAparent: 'forestal', alineacions: 'Rere carena Cerdanyola, direcció Sant Quirze' }
   }));
 
   await syncService.pushSighting(createSimulatedSighting({
     incidentId: inc1.id, callsign: tM.code, role: 'tower',
     originLat: tM.lat, originLon: tM.lon,
     targetLat: fire1.lat, targetLon: fire1.lon, errorDeg: -0.6, gpsAcc: 1, minutesAgo: 4,
-    smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'inclinada', ventDir: 'NE', densitat: 'mitjana', baseFocus: 'unic', distanciaEst: '5-10km', tipusAparent: 'forestal', alineacions: 'A la dreta de Sabadell sud' }
+    smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'inclinada', densitat: 'mitjana', baseFocus: 'unic', tipusAparent: 'forestal', alineacions: 'A la dreta de Sabadell sud' }
   }));
 
   await syncService.pushSighting(createSimulatedSighting({
     incidentId: inc1.id, callsign: 'AG-MN-01', role: 'pvi',
     originLat: 41.5410, originLon: 2.1380,
     targetLat: fire1.lat, targetLon: fire1.lon, errorDeg: 1.2, gpsAcc: 8, minutesAgo: 2,
-    smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'bolet', densitat: 'densa', baseFocus: 'unic', distanciaEst: '5-10km', tipusAparent: 'forestal', alineacions: 'Vessant nord autopista AP-7' }
+    smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'bolet', densitat: 'densa', baseFocus: 'unic', tipusAparent: 'forestal', alineacions: 'Vessant nord autopista AP-7' }
   }));
 
   await syncService.pushSighting(createSimulatedSighting({
@@ -204,7 +204,7 @@ export async function injectLiveProfessionalConfirmation(incidentId) {
     errorDeg: 0.3,
     gpsAcc: 1,
     minutesAgo: 0,
-    smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'inclinada', ventDir: 'SE', densitat: 'densa', baseFocus: 'unic', tipusAparent: 'forestal', alineacions: "Confirmat des de Torre J (Creu d'Aregall)" }
+    smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'inclinada', densitat: 'densa', baseFocus: 'unic', tipusAparent: 'forestal', alineacions: "Confirmat des de Torre J (Creu d'Aregall)" }
   }));
 
   await syncService.pushSighting(createSimulatedSighting({
@@ -218,6 +218,6 @@ export async function injectLiveProfessionalConfirmation(incidentId) {
     errorDeg: -0.4,
     gpsAcc: 1,
     minutesAgo: 0,
-    smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'inclinada', ventDir: 'SE', densitat: 'densa', baseFocus: 'unic', tipusAparent: 'forestal', alineacions: "Creuament confirmat des de Torre K (Puig d'Olorda)" }
+    smokeCant: { color: 'gris_fosc', evolucio: 'augment', forma: 'inclinada', densitat: 'densa', baseFocus: 'unic', tipusAparent: 'forestal', alineacions: "Creuament confirmat des de Torre K (Puig d'Olorda)" }
   }));
 }

@@ -16,11 +16,13 @@ import {
 import {
   toFiniteOrNull,
   normalizeTowerRecord,
-  parseTowersCsv
+  parseTowersCsv,
+  SMOKE_CANT_OPTIONS
 } from '../js/data/towers-catalog.js';
 import { computeMeridianConvergence, normalizeDeg } from '../js/core/geo-math.js';
 import { generateNextIncidentCode, getArchivedDiscardedSightings } from '../js/core/state.js';
 import { computeRadarLabelLayout } from '../js/map/offline-radar.js';
+import { formatSmokeCantSummary } from '../js/core/labels.js';
 
 test('1. AdaptiveCircularLowPass: ignora NaN/Infinity sense corrompre sinState/cosState', () => {
   const filter = new AdaptiveCircularLowPass();
@@ -266,4 +268,20 @@ test('8. computeRadarLabelLayout: evita solapament entre etiqueta FOCUS i observ
       assert.equal(overlapX > 0 && overlapY > 0, false, `Solapament detectat entre ${placed[i].id} i ${placed[j].id}`);
     }
   }
+});
+
+test('9. SMOKE_CANT_OPTIONS i formatSmokeCantSummary: sense ventDir ni distanciaEst i suport de baseFocus', () => {
+  assert.equal('ventDir' in SMOKE_CANT_OPTIONS, false);
+  assert.equal('distanciaEst' in SMOKE_CANT_OPTIONS, false);
+  assert.ok(Array.isArray(SMOKE_CANT_OPTIONS.color) && SMOKE_CANT_OPTIONS.color.length > 0);
+  assert.ok(Array.isArray(SMOKE_CANT_OPTIONS.baseFocus) && SMOKE_CANT_OPTIONS.baseFocus.length > 0);
+
+  // Buit -> cadena buida (sense valors inventats per defecte)
+  assert.equal(formatSmokeCantSummary({}), '');
+
+  // Amb selecció parcial -> només els camps marcats
+  assert.equal(
+    formatSmokeCantSummary({ color: 'gris_fosc', evolucio: 'augment', baseFocus: 'unic', tipusAparent: 'forestal' }),
+    'Gris fosc · En augment · Focus únic · Forestal'
+  );
 });

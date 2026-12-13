@@ -1,9 +1,9 @@
 /**
  * @fileoverview Catàleg oficial de sectors, comarques, les 21 torres reals de vigilància
- * (12 xarxa Collserola/AMB + 9 xarxa DIBA en ETRS89 UTM 31T) i estructura "Cant de columna" PVI.
+ * (12 xarxa Collserola/AMB + 9 xarxa DIBA en ETRS89 UTM 31T) i opcions de descripció de columna de fum.
  * @project Guaita31T
  * @module data/towers-catalog
- * @version 3.2.0
+ * @version 3.2.4
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -370,7 +370,7 @@ export function getAllComarques() {
 
 export const SMOKE_CANT_OPTIONS = {
   color: [
-    { value: 'blanc', label: 'Blanc (vapor/humitat)' },
+    { value: 'blanc', label: 'Blanc' },
     { value: 'gris_clar', label: 'Gris clar' },
     { value: 'gris_fosc', label: 'Gris fosc' },
     { value: 'negre', label: 'Negre (hidrocarburs/interfície)' },
@@ -388,7 +388,6 @@ export const SMOKE_CANT_OPTIONS = {
     { value: 'bolet', label: 'Bolet (convectiva)' },
     { value: 'dispersa', label: 'Dispersa-tombada' }
   ],
-  ventDir: ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'],
   densitat: [
     { value: 'lleugera', label: 'Lleugera (tènue)' },
     { value: 'mitjana', label: 'Mitjana' },
@@ -398,12 +397,6 @@ export const SMOKE_CANT_OPTIONS = {
     { value: 'unic', label: 'Únic visible' },
     { value: 'multiple', label: 'Múltiple' },
     { value: 'no_visible', label: 'No visible (rere carena/horitzó)' }
-  ],
-  distanciaEst: [
-    { value: '<2km', label: '< 2 km' },
-    { value: '2-5km', label: '2–5 km' },
-    { value: '5-10km', label: '5–10 km' },
-    { value: '>10km', label: '> 10 km' }
   ],
   tipusAparent: [
     { value: 'forestal', label: 'Forestal' },
