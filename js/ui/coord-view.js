@@ -5,7 +5,7 @@
  * safata intel·ligent, suggeriment de torres per ràdio, KML/GeoJSON i auditoria forense.
  * @project Guaita31T
  * @module ui/coord-view
- * @version 3.0.1
+ * @version 3.1.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -45,6 +45,13 @@ import {
   openStatsModal,
   openStaffManagerModal
 } from './coord-modals.js';
+import {
+  openDemoCodeModal,
+  startGuidedDemoTour,
+  resetDemoScenarios,
+  exitDemoMode,
+  closeDemoTour
+} from './demo-tour.js';
 import { openQrModal } from '../utils/qr-svg.js';
 import { loadDibaDemoScenarios, injectLiveProfessionalConfirmation } from '../services/simulator.js';
 import {
@@ -201,18 +208,31 @@ function openEmergencyDispatchModal(inc, sightings, municipalityInfo) {
 function buildShell(container) {
   const isSim = syncService.mode === 'simulator';
   container.innerHTML = `
+    <div id="demo-mode-banner" class="demo-banner hidden" role="status" aria-live="polite">
+      <div class="demo-banner-info">
+        <span class="pill pill-warn">MODE DEMO</span>
+        <span><strong>Entorn simulat actiu</strong> · Les accions no modifiquen les dades reals de producció.</span>
+      </div>
+      <div class="demo-banner-actions">
+        <button id="btn-demo-tour-play" type="button" class="btn btn-primary btn-sm">Tutorial pas a pas</button>
+        <button id="btn-demo-reset" type="button" class="btn btn-secondary btn-sm">Reiniciar escenaris</button>
+        <button id="btn-demo-exit" type="button" class="btn btn-danger-outline btn-sm">Sortir del Mode Demo</button>
+      </div>
+    </div>
+
     <div class="coord-grid">
       <aside class="coord-sidebar">
-        <div class="card sala-tools-card">
+        <div class="card sala-tools-card" id="sala-tools-card">
           <div class="sala-tools-grid">
             <button id="btn-tool-radio" type="button" class="btn btn-primary btn-sm" title="Registrar un rumb cantat per emissora">+ Visual Ràdio</button>
             <button id="btn-tool-towers" type="button" class="btn btn-secondary btn-sm" title="Gestionar catàleg de torres i punts de guaita">Torres</button>
             <button id="btn-tool-stats" type="button" class="btn btn-secondary btn-sm" title="KPIs i estadístiques de campanya">Estadístiques</button>
             <button id="btn-tool-staff" type="button" class="btn btn-secondary btn-sm" title="Gestionar usuaris i sectors sense SQL">Personal</button>
           </div>
+          <button id="btn-tool-demo" type="button" class="btn btn-amber btn-sm" style="width:100%;margin-top:6px;" title="Activar Mode Demo guiat pas a pas mitjançant codi">Mode Demo (Tutorial)</button>
         </div>
 
-        <div class="card">
+        <div class="card" id="coord-incidents-card">
           <div class="card-title">
             <span>Incidents</span>
             <button id="btn-new-incident" class="btn btn-primary btn-sm">+ Nou</button>
@@ -367,6 +387,10 @@ Quedaran arxivades per auditoria i desapareixeran d'aquesta llista.`
   document.getElementById('btn-tool-towers').onclick = () => openTowersManagerModal();
   document.getElementById('btn-tool-stats').onclick = () => openStatsModal(state.activeSectorFilter);
   document.getElementById('btn-tool-staff').onclick = () => openStaffManagerModal();
+  document.getElementById('btn-tool-demo').onclick = () => openDemoCodeModal();
+  document.getElementById('btn-demo-tour-play').onclick = () => startGuidedDemoTour(0);
+  document.getElementById('btn-demo-reset').onclick = () => resetDemoScenarios();
+  document.getElementById('btn-demo-exit').onclick = () => exitDemoMode();
 
   container.querySelectorAll('[data-overlay]').forEach((chk) => {
     chk.onchange = () => mapEngine.toggleOverlay(chk.dataset.overlay, chk.checked);
@@ -413,6 +437,7 @@ export function renderCoordView() {
   if (!container) return;
 
   if (syncService.mode === 'supabase' && !authService.isCoordinator()) {
+    closeDemoTour();
     initialized = false;
     container.innerHTML = `
       <div class="mobile-shell">
@@ -430,6 +455,13 @@ export function renderCoordView() {
   }
 
   if (!initialized) buildShell(container);
+
+  const demoBanner = document.getElementById('demo-mode-banner');
+  if (demoBanner) demoBanner.classList.toggle('hidden', !state.demoMode);
+  const demoBtn = document.getElementById('btn-tool-demo');
+  if (demoBtn) {
+    demoBtn.textContent = state.demoMode ? 'Obrir Tutorial Demo' : 'Mode Demo (Tutorial)';
+  }
 
   // Comptadors Actius / Tots / Arxivats
   const activeCount = state.incidents.filter((i) => !isClosedStatus(i.status)).length;
@@ -647,7 +679,7 @@ function renderDetailPanel(inc, sightings) {
   ].join('');
 
   const radioSuggestHtml = radioSuggest.towers.length
-    ? `<div class="radio-suggest-box">
+    ? `<div class="radio-suggest-box" id="coord-radio-suggest-box">
          <div class="radio-suggest-title">
            Demana confirmació per ràdio ${radioSuggest.isEstimated ? '(estimació sobre visual única)' : ''}
          </div>
@@ -712,7 +744,7 @@ function renderDetailPanel(inc, sightings) {
 
   detailEl.innerHTML = `
     ${alertsHtml}
-    <div class="card">
+    <div class="card" id="coord-detail-main-card">
       <div class="card-title">
         <span>${inc.code}</span>
         <span class="pill ${tri.converged ? (tri.isPreliminary ? 'pill-warn' : 'pill-official') : 'pill-danger'}">${tri.converged ? (tri.isPreliminary ? 'Preliminar' : 'Oficial') : 'Pendent'}</span>
@@ -784,7 +816,7 @@ function renderDetailPanel(inc, sightings) {
         : ''
     }
 
-    <div class="card">
+    <div class="card" id="coord-sightings-card">
       <div class="card-title">
         <span>Visuals associades (${sightings.length})</span>
         <div style="display:flex;align-items:center;gap:5px;">

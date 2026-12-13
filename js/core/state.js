@@ -3,7 +3,7 @@
  * perfils de personal, filtres territorials, alertes acústiques i càlcul determinista.
  * @project Guaita31T
  * @module core/state
- * @version 2.9.0
+ * @version 3.1.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -17,6 +17,7 @@ const listeners = new Set();
 export const state = {
   role: 'coord',
   theme: 'day',
+  demoMode: false,
   soundAlertsEnabled: true,
   lastIncomingSightingTs: 0,
   online: navigator.onLine,

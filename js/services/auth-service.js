@@ -59,7 +59,8 @@ export const authService = {
         await this.loadProfile();
         notifyState(event === 'SIGNED_IN' ? 'auth_signed_in' : 'auth_changed');
       } else {
-        state.incidents = [];
+        state.demoMode = false;
+    state.incidents = [];
         state.sightings = [];
         state.selectedIncidentId = null;
         notifyState('auth_signed_out');

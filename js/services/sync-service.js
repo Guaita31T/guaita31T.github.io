@@ -5,7 +5,7 @@
  * - Suporta catàleg dinàmic de torres (`fixed_points`), fusió d'incidents i gestió de personal (`profiles`).
  * @project Guaita31T
  * @module services/sync-service
- * @version 2.9.1
+ * @version 3.1.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -1050,4 +1050,326 @@ class SupabaseAdapter {
   }
 }
 
-export const syncService = hasSupabaseCredentials() ? new SupabaseAdapter() : new SimulatorAdapter();
+
+/* ============================================================================
+ * ADAPTADOR 3: SANDBOX EN MEMÒRIA PER AL MODE DEMO (ZERO ESCRIPTURES A SUPABASE)
+ * ========================================================================== */
+class DemoSandboxAdapter {
+  constructor() {
+    this.mode = 'demo';
+    this.auditLog = [];
+    this.snapshot = null;
+  }
+
+  enter(realAdapter, payload) {
+    if (!this.snapshot) {
+      this.snapshot = {
+        incidents: structuredClone(state.incidents),
+        sightings: structuredClone(state.sightings),
+        towers: structuredClone(state.towers),
+        profiles: structuredClone(state.profiles),
+        selectedIncidentId: state.selectedIncidentId,
+        activeSectorFilter: state.activeSectorFilter,
+        activeComarcaFilter: state.activeComarcaFilter,
+        activeStatusScope: state.activeStatusScope,
+        activeSightingsTab: state.activeSightingsTab
+      };
+    }
+
+    if (realAdapter && typeof realAdapter.disconnectRealtime === 'function') {
+      realAdapter.disconnectRealtime();
+    }
+
+    state.demoMode = true;
+    this.loadPayload(payload);
+  }
+
+  loadPayload(payload) {
+    state.incidents = structuredClone(payload.incidents || []);
+    state.sightings = structuredClone(payload.sightings || []);
+    state.profiles = structuredClone(payload.profiles || DEMO_PROFILES);
+    this.auditLog = structuredClone(payload.auditLog || []);
+    state.activeSectorFilter = 'ALL';
+    state.activeComarcaFilter = 'ALL';
+    state.activeStatusScope = 'ACTIVE';
+    state.activeSightingsTab = 'validada';
+    state.selectedIncidentId = payload.selectedIncidentId || state.incidents[0]?.id || null;
+
+    recomputeAllTriangulations();
+    notifyState('demo_loaded');
+  }
+
+  async exit(realAdapter) {
+    state.demoMode = false;
+    this.auditLog = [];
+
+    if (this.snapshot) {
+      state.incidents = this.snapshot.incidents;
+      state.sightings = this.snapshot.sightings;
+      state.towers = this.snapshot.towers;
+      state.profiles = this.snapshot.profiles;
+      state.selectedIncidentId = this.snapshot.selectedIncidentId;
+      state.activeSectorFilter = this.snapshot.activeSectorFilter;
+      state.activeComarcaFilter = this.snapshot.activeComarcaFilter;
+      state.activeStatusScope = this.snapshot.activeStatusScope;
+      state.activeSightingsTab = this.snapshot.activeSightingsTab;
+      this.snapshot = null;
+    }
+
+    recomputeAllTriangulations();
+    notifyState('demo_exited');
+
+    if (realAdapter && realAdapter.mode === 'supabase' && navigator.onLine && authService.isAuthenticatedStaff()) {
+      try {
+        await realAdapter.pullRemoteSnapshot();
+        realAdapter.subscribeRealtime();
+      } catch (err) {
+        console.warn('[Demo] Error reconnectant Supabase Realtime:', err.message);
+      }
+    }
+  }
+
+  logDemoAudit(incidentId, sightingId, action, payloadDiff = {}) {
+    this.auditLog.unshift({
+      id: generateUuid(),
+      incident_id: incidentId || null,
+      sighting_id: sightingId || null,
+      actor_callsign: 'CECAT (Mode Demo)',
+      action,
+      payload_diff: payloadDiff,
+      created_at: new Date().toISOString()
+    });
+  }
+
+  disconnectRealtime() {}
+  broadcast() {}
+
+  async loadTowers() {
+    return state.towers;
+  }
+
+  async saveTower(rawTower) {
+    const tower = normalizeTowerRecord({ ...rawTower, id: rawTower.id || generateUuid() });
+    const idx = state.towers.findIndex((t) => t.id === tower.id || t.code === tower.code);
+    if (idx >= 0) {
+      tower.id = state.towers[idx].id;
+      state.towers[idx] = tower;
+    } else {
+      state.towers.push(tower);
+    }
+    state.towers.sort((a, b) => a.code.localeCompare(b.code));
+    notifyState('towers_updated');
+    return tower;
+  }
+
+  async deleteTower(towerId) {
+    state.towers = state.towers.filter((t) => t.id !== towerId);
+    notifyState('towers_updated');
+  }
+
+  async importTowersBatch(rawList) {
+    let count = 0;
+    for (const raw of rawList) {
+      await this.saveTower(raw);
+      count++;
+    }
+    return count;
+  }
+
+  async loadProfiles() {
+    return state.profiles;
+  }
+
+  async updateProfile(profilePatch) {
+    const idx = state.profiles.findIndex((p) => p.id === profilePatch.id);
+    if (idx < 0) throw new Error('Perfil demo no trobat.');
+    const updated = { ...state.profiles[idx], ...profilePatch, updated_at: new Date().toISOString() };
+    state.profiles[idx] = updated;
+    notifyState('profiles_updated');
+    return updated;
+  }
+
+  async applyIncidentLocal(incident) {
+    const idx = state.incidents.findIndex((i) => i.id === incident.id);
+    const prev = idx >= 0 ? state.incidents[idx] : null;
+    if (idx >= 0) {
+      state.incidents[idx] = { ...prev, ...incident, updated_at: new Date().toISOString() };
+      if (prev.status !== incident.status || prev.assigned_unit !== incident.assigned_unit) {
+        this.logDemoAudit(incident.id, null, 'INCIDENT_UPDATED', {
+          status_from: prev.status,
+          status_to: incident.status,
+          unit_from: prev.assigned_unit,
+          unit_to: incident.assigned_unit
+        });
+      }
+    } else {
+      state.incidents.unshift(incident);
+      this.logDemoAudit(incident.id, null, 'INCIDENT_CREATED', { code: incident.code, status: incident.status });
+    }
+    recomputeAllTriangulations();
+    notifyState('incident_updated');
+  }
+
+  async applySightingLocal(sighting) {
+    const idx = state.sightings.findIndex((s) => s.id === sighting.id);
+    const prev = idx >= 0 ? state.sightings[idx] : null;
+    if (idx >= 0) {
+      state.sightings[idx] = { ...prev, ...sighting };
+      this.logDemoAudit(sighting.incident_id || prev.incident_id, sighting.id, 'SIGHTING_MODERATED', {
+        callsign: sighting.observer_callsign,
+        validation_from: prev.validation_status,
+        validation_to: sighting.validation_status,
+        weight_to: sighting.weight_multiplier,
+        incident_to: sighting.incident_id
+      });
+    } else {
+      state.sightings.unshift(sighting);
+      if (sighting.incident_id) {
+        this.logDemoAudit(sighting.incident_id, sighting.id, 'SIGHTING_RECEIVED', {
+          callsign: sighting.observer_callsign,
+          azimuth_grid_deg: sighting.azimuth_grid_deg
+        });
+      }
+    }
+    recomputeAllTriangulations();
+    notifyState('sighting_updated');
+  }
+
+  async mergeIncidents(sourceId, targetId) {
+    if (!sourceId || !targetId || sourceId === targetId) throw new Error('Selecciona dos incidents diferents.');
+    const source = state.incidents.find((i) => i.id === sourceId);
+    const target = state.incidents.find((i) => i.id === targetId);
+    if (!source || !target) throw new Error('Incident no trobat.');
+    let movedCount = 0;
+    for (const s of state.sightings) {
+      if (s.incident_id === sourceId) {
+        s.incident_id = targetId;
+        movedCount++;
+      }
+    }
+    const mergeNote = `[Demo] Fusionat amb ${source.code} (${source.title}).`;
+    target.notes = target.notes ? `${target.notes}\n${mergeNote}` : mergeNote;
+    state.incidents = state.incidents.filter((i) => i.id !== sourceId);
+    this.logDemoAudit(targetId, null, 'INCIDENT_MERGED', {
+      source_code: source.code,
+      moved_sightings: movedCount
+    });
+    state.selectedIncidentId = targetId;
+    recomputeAllTriangulations();
+    notifyState('incident_merged');
+    return { movedCount, targetCode: target.code, sourceCode: source.code };
+  }
+
+  async discardSighting(sightingId) {
+    const s = state.sightings.find((x) => x.id === sightingId);
+    if (!s) return;
+    await this.applySightingLocal({ ...s, incident_id: null, validation_status: 'descartada' });
+  }
+
+  async discardAllUnassignedSightings() {
+    const targets = getUnassignedSightings();
+    for (const s of targets) {
+      s.validation_status = 'descartada';
+      s.incident_id = null;
+    }
+    recomputeAllTriangulations();
+    notifyState('unassigned_discarded');
+    return targets.length;
+  }
+
+  async deleteIncident(incidentId) {
+    state.incidents = state.incidents.filter((i) => i.id !== incidentId);
+    for (const s of state.sightings) {
+      if (s.incident_id === incidentId) {
+        s.incident_id = null;
+        s.validation_status = 'descartada';
+      }
+    }
+    if (state.selectedIncidentId === incidentId) {
+      state.selectedIncidentId = state.incidents[0]?.id || null;
+    }
+    recomputeAllTriangulations();
+    notifyState('incident_deleted');
+  }
+
+  async getIncidentAuditLog(incidentId) {
+    if (!incidentId) return [];
+    return this.auditLog
+      .filter((e) => e.incident_id === incidentId)
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  }
+
+  async pushIncident(incident) {
+    const record = {
+      id: incident.id || generateUuid(),
+      code: incident.code || `DEMO-${new Date().getFullYear()}-${String(state.incidents.length + 1).padStart(4, '0')}`,
+      title: incident.title || 'Nova columna demo',
+      sectorId: incident.sectorId || 'METRO_NORD',
+      comarca: incident.comarca || 'Vallès Occidental',
+      status: incident.status || 'detectat',
+      assigned_unit: incident.assigned_unit || '',
+      notes: incident.notes || '',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString()
+    };
+    await this.applyIncidentLocal(record);
+    return record;
+  }
+
+  async pushSighting(sighting) {
+    const isCitizen = sighting.observer_role === 'citizen';
+    const record = {
+      id: sighting.id || generateUuid(),
+      incident_id: sighting.incident_id || null,
+      observer_callsign: sighting.observer_callsign || (isCitizen ? 'CIUTADA' : 'AGENT'),
+      observer_role: sighting.observer_role || 'pvi',
+      origin_utm_x: sighting.origin_utm_x,
+      origin_utm_y: sighting.origin_utm_y,
+      origin_lat: sighting.origin_lat,
+      origin_lon: sighting.origin_lon,
+      gps_accuracy_m: sighting.gps_accuracy_m ?? 10,
+      azimuth_magnetic_deg: sighting.azimuth_magnetic_deg,
+      declination_deg: sighting.declination_deg ?? state.declinationDeg,
+      convergence_deg: sighting.convergence_deg ?? 0,
+      azimuth_grid_deg: sighting.azimuth_grid_deg,
+      angular_sigma_deg: sighting.angular_sigma_deg ?? (isCitizen ? 6.0 : 3.0),
+      validation_status: sighting.validation_status || (isCitizen ? 'pendent' : 'validada'),
+      weight_multiplier: sighting.weight_multiplier ?? 1.0,
+      force_include: Boolean(sighting.force_include),
+      smoke_cant: sighting.smoke_cant || {},
+      photo_data: sighting.photo_data || null,
+      captured_at: sighting.captured_at || new Date().toISOString(),
+      synced_at: new Date().toISOString()
+    };
+    await this.applySightingLocal(record);
+    return record;
+  }
+
+  async flushOutbox() {
+    return 0;
+  }
+}
+
+const realAdapter = hasSupabaseCredentials() ? new SupabaseAdapter() : new SimulatorAdapter();
+const demoSandbox = new DemoSandboxAdapter();
+
+export const syncService = new Proxy(realAdapter, {
+  get(target, prop) {
+    if (prop === 'enterDemoSandbox') {
+      return (payload) => demoSandbox.enter(target, payload);
+    }
+    if (prop === 'reloadDemoSandbox') {
+      return (payload) => demoSandbox.loadPayload(payload);
+    }
+    if (prop === 'exitDemoSandbox') {
+      return () => demoSandbox.exit(target);
+    }
+    if (prop === 'mode') {
+      return target.mode;
+    }
+    const active = state.demoMode && prop in demoSandbox ? demoSandbox : target;
+    const value = active[prop];
+    return typeof value === 'function' ? value.bind(active) : value;
+  }
+});
+
