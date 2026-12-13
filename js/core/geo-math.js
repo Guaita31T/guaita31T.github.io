@@ -166,6 +166,10 @@ function computeBaseConfidence(sighting, newestTimestampMs) {
 function solveWeightedLeastSquaresCore(rays) {
   if (rays.length < 2) return null;
 
+  // Centrat local al baricentre dels orígens per evitar pèrdua de precisió amb coordenades UTM (~4.580.000 m)
+  const cx = rays.reduce((acc, r) => acc + r.origin_utm_x, 0) / rays.length;
+  const cy = rays.reduce((acc, r) => acc + r.origin_utm_y, 0) / rays.length;
+
   const newestTs = Math.max(...rays.map((r) => new Date(r.captured_at || Date.now()).getTime()));
   const prepared = rays.map((r) => {
     const profile = ROLE_PROFILE[r.observer_role] || ROLE_PROFILE.pvi;
@@ -181,6 +185,8 @@ function solveWeightedLeastSquaresCore(rays) {
       raw: r,
       ox: r.origin_utm_x,
       oy: r.origin_utm_y,
+      lx: r.origin_utm_x - cx,
+      ly: r.origin_utm_y - cy,
       ux, uy, nx, ny,
       tanSigma: Math.tan(sigmaDeg * DEG2RAD),
       sigmaDeg,
@@ -190,46 +196,57 @@ function solveWeightedLeastSquaresCore(rays) {
     };
   });
 
-  let px = 0;
-  let py = 0;
+  let lpx = 0;
+  let lpy = 0;
   let detNorm = 0;
 
   for (let iter = 0; iter < 4; iter++) {
+    const rawWeights = prepared.map((r) =>
+      iter === 0 ? r.baseConf : r.baseConf / Math.max(1.0, r.sigmaPerp2)
+    );
+    const sumW = rawWeights.reduce((acc, v) => acc + v, 0);
+    if (sumW <= 0) {
+      return { converged: false, reason: 'parallel' };
+    }
+
     let a11 = 0, a12 = 0, a22 = 0;
     let b1 = 0, b2 = 0;
-    let sumW = 0;
 
-    for (const r of prepared) {
-      const w = iter === 0 ? r.baseConf : r.baseConf / Math.max(1.0, r.sigmaPerp2);
-      const d = r.nx * r.ox + r.ny * r.oy;
+    for (let i = 0; i < prepared.length; i++) {
+      const r = prepared[i];
+      // Normalització de pesos (Σ w = 1): determinant invariant a l'escala i sense subdesbordament numèric
+      const w = rawWeights[i] / sumW;
+      const d = r.nx * r.lx + r.ny * r.ly;
       a11 += w * r.nx * r.nx;
       a12 += w * r.nx * r.ny;
       a22 += w * r.ny * r.ny;
       b1 += w * d * r.nx;
       b2 += w * d * r.ny;
-      sumW += w;
     }
 
     const det = a11 * a22 - a12 * a12;
-    detNorm = sumW > 0 ? det / (sumW * sumW) : 0;
-    if (Math.abs(det) < 1e-12) {
+    detNorm = det;
+    if (det < 1e-6) {
       return { converged: false, reason: 'parallel' };
     }
 
-    const nextPx = (a22 * b1 - a12 * b2) / det;
-    const nextPy = (-a12 * b1 + a11 * b2) / det;
+    const nextLpx = (a22 * b1 - a12 * b2) / det;
+    const nextLpy = (-a12 * b1 + a11 * b2) / det;
 
-    const shift = iter === 0 ? Infinity : Math.hypot(nextPx - px, nextPy - py);
-    px = nextPx;
-    py = nextPy;
+    const shift = iter === 0 ? Infinity : Math.hypot(nextLpx - lpx, nextLpy - lpy);
+    lpx = nextLpx;
+    lpy = nextLpy;
 
     for (const r of prepared) {
-      const dist = Math.max(250, Math.hypot(px - r.ox, py - r.oy));
+      const dist = Math.max(250, Math.hypot(lpx - r.lx, lpy - r.ly));
       r.sigmaPerp2 = r.gpsAcc * r.gpsAcc + Math.pow(dist * r.tanSigma, 2);
     }
 
     if (shift < 0.5) break;
   }
+
+  const px = cx + lpx;
+  const py = cy + lpy;
 
   let anyBehind = false;
   let maxDistM = 0;
@@ -277,13 +294,15 @@ function solveWeightedLeastSquaresCore(rays) {
   }
 
   const hDet = h11 * h22 - h12 * h12;
+  const hSum = h11 + h22;
+  const hDetNorm = hSum > 0 ? hDet / (hSum * hSum) : 0;
   const dofScale = prepared.length > 2 ? Math.max(1.0, chi2Sum / (prepared.length - 2)) : 1.0;
 
   let semiMajorM = 500;
   let semiMinorM = 250;
   let angleDeg = 0;
 
-  if (hDet > 1e-18) {
+  if (hDet > 0 && hDetNorm > 1e-8) {
     const c11 = (dofScale * h22) / hDet;
     const c12 = (-dofScale * h12) / hDet;
     const c22 = (dofScale * h11) / hDet;
