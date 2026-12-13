@@ -7,7 +7,7 @@
  * - Control de personal / agents sense SQL (public.profiles)
  * @project Guaita31T
  * @module ui/coord-modals
- * @version 3.2.0
+ * @version 3.2.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -844,7 +844,7 @@ export function openStatsModal(sectorFilter = 'ALL') {
           ${st.topUnits.map((u) => `<tr><td>${u.callsign}</td><td>${ROLE_PROFILE[u.role]?.label || u.role}</td><td>${u.total}</td><td>${u.valid}</td><td>${u.outliers}</td></tr>`).join('')}
         </tbody>
       </table>
-      <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v3.2.0 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
+      <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v3.2.1 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
       <script>window.print();</script>
     </body></html>`);
     win.document.close();

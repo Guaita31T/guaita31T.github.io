@@ -17,5 +17,5 @@ export const SUPABASE_CONFIG = {
 };
 
 export function hasSupabaseCredentials() {
-  return Boolean(SUPABASE_CONFIG.url && SUPABASE_CONFIG.anonKey && typeof window.supabase !== 'undefined');
+  return Boolean(SUPABASE_CONFIG.url && SUPABASE_CONFIG.anonKey && typeof window !== 'undefined' && typeof window.supabase !== 'undefined');
 }

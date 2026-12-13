@@ -5,7 +5,7 @@
  * - Suporta catàleg dinàmic de torres (`fixed_points`), fusió d'incidents i gestió de personal (`profiles`).
  * @project Guaita31T
  * @module services/sync-service
- * @version 3.1.0
+ * @version 3.2.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -16,6 +16,7 @@ import {
   recomputeAllTriangulations,
   notifyState,
   generateUuid,
+  generateNextIncidentCode,
   getUnassignedSightings
 } from '../core/state.js';
 import { TOWERS_CATALOG, normalizeTowerRecord } from '../data/towers-catalog.js';
@@ -345,7 +346,7 @@ class SimulatorAdapter {
   async pushIncident(incident) {
     const record = {
       id: incident.id || generateUuid(),
-      code: incident.code || `G31T-${new Date().getFullYear()}-${String(state.incidents.length + 1).padStart(4, '0')}`,
+      code: incident.code || generateNextIncidentCode(state.incidents, 'G31T'),
       title: incident.title || 'Nova columna de fum',
       sectorId: incident.sectorId || 'METRO_NORD',
       comarca: incident.comarca || 'Vallès Occidental',
@@ -933,16 +934,17 @@ class SupabaseAdapter {
   }
 
   async pushIncident(incident) {
+    const year = new Date().getFullYear();
     const record = {
       id: incident.id || generateUuid(),
-      code: incident.code || `G31T-${new Date().getFullYear()}-${String(state.incidents.length + 1).padStart(4, '0')}`,
+      code: incident.code || generateNextIncidentCode(state.incidents, 'G31T', year),
       title: incident.title || 'Nova columna de fum',
       sectorId: incident.sectorId || 'METRO_NORD',
       comarca: incident.comarca || 'Vallès Occidental',
       status: incident.status || 'detectat',
       assigned_unit: incident.assigned_unit || '',
       notes: incident.notes || '',
-      created_at: new Date().toISOString(),
+      created_at: incident.created_at || new Date().toISOString(),
       updated_at: new Date().toISOString()
     };
 
@@ -957,16 +959,56 @@ class SupabaseAdapter {
     }
 
     const sb = getSupabaseClient();
-    const dbRow = { ...this.uiToDbIncident(record), created_by: authService.user?.id || null };
-    const { error } = await sb.from('incidents').insert(dbRow);
-    if (error) throw error;
+    const isCodeCollision = (err) => {
+      if (!err) return false;
+      const msg = `${err.message || ''} ${err.details || ''}`;
+      if (msg.includes('incidents_pkey')) return false;
+      return msg.includes('incidents_code_key') || err.code === '23505';
+    };
 
-    if (!state.incidents.some((i) => i.id === record.id)) {
-      state.incidents.unshift(record);
-      await offlineStorage.saveIncident(record);
-      recomputeAllTriangulations();
-      notifyState('incident_inserted');
+    let lastError = null;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const dbRow = { ...this.uiToDbIncident(record), created_by: authService.user?.id || null };
+      const { error } = await sb.from('incidents').insert(dbRow);
+      if (!error) {
+        lastError = null;
+        break;
+      }
+
+      // Si l'incident (mateix UUID) ja s'havia sincronitzat prèviament (ex. reintent outbox), és idempotent
+      if (String(error.message || '').includes('incidents_pkey')) {
+        lastError = null;
+        break;
+      }
+
+      if (!isCodeCollision(error)) {
+        throw error;
+      }
+
+      lastError = error;
+
+      // Col·lisió en incidents_code_key (ex. fusió/eliminació prèvia o creació concurrent):
+      // consulta els codis reals de l'any a Supabase i assigna el següent lliure.
+      const { data: existingRows } = await sb
+        .from('incidents')
+        .select('code')
+        .like('code', `G31T-${year}-%`);
+
+      const combined = [...state.incidents, ...(existingRows || []), { code: record.code }];
+      record.code = generateNextIncidentCode(combined, 'G31T', year);
     }
+
+    if (lastError) throw lastError;
+
+    const existingIdx = state.incidents.findIndex((i) => i.id === record.id);
+    if (existingIdx < 0) {
+      state.incidents.unshift(record);
+    } else {
+      state.incidents[existingIdx] = { ...state.incidents[existingIdx], ...record };
+    }
+    await offlineStorage.saveIncident(record);
+    recomputeAllTriangulations();
+    notifyState('incident_inserted');
     return record;
   }
 
@@ -1302,7 +1344,7 @@ class DemoSandboxAdapter {
   async pushIncident(incident) {
     const record = {
       id: incident.id || generateUuid(),
-      code: incident.code || `DEMO-${new Date().getFullYear()}-${String(state.incidents.length + 1).padStart(4, '0')}`,
+      code: incident.code || generateNextIncidentCode(state.incidents, 'DEMO'),
       title: incident.title || 'Nova columna demo',
       sectorId: incident.sectorId || 'METRO_NORD',
       comarca: incident.comarca || 'Vallès Occidental',

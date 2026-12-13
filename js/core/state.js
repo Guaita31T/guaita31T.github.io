@@ -3,7 +3,7 @@
  * perfils de personal, filtres territorials, alertes acústiques i càlcul determinista.
  * @project Guaita31T
  * @module core/state
- * @version 3.1.0
+ * @version 3.2.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -145,4 +145,34 @@ export function generateUuid() {
     const v = c === 'x' ? r : (r & 0x3) | 0x8;
     return v.toString(16);
   });
+}
+
+/**
+ * Calcula el següent codi correlatiu d'incident (ex. G31T-2026-0003) buscant el màxim
+ * numèric real entre els incidents existents, evitant col·lisions després de fusions o eliminacions.
+ */
+export function generateNextIncidentCode(
+  existingIncidents = [],
+  prefix = 'G31T',
+  year = new Date().getFullYear(),
+  minSeq = 0
+) {
+  const safePrefix = String(prefix || 'G31T').trim();
+  const escapedPrefix = safePrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`^${escapedPrefix}-${year}-(\\d+)$`, 'i');
+  let maxSeq = Number.isFinite(minSeq) && minSeq > 0 ? Math.floor(minSeq) : 0;
+
+  for (const item of existingIncidents || []) {
+    const codeStr = typeof item === 'string' ? item : item?.code;
+    if (!codeStr) continue;
+    const match = re.exec(String(codeStr).trim());
+    if (match) {
+      const num = parseInt(match[1], 10);
+      if (Number.isFinite(num) && num > maxSeq) {
+        maxSeq = num;
+      }
+    }
+  }
+
+  return `${safePrefix}-${year}-${String(maxSeq + 1).padStart(4, '0')}`;
 }

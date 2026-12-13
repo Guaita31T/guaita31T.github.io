@@ -19,6 +19,7 @@ import {
   parseTowersCsv
 } from '../js/data/towers-catalog.js';
 import { computeMeridianConvergence, normalizeDeg } from '../js/core/geo-math.js';
+import { generateNextIncidentCode } from '../js/core/state.js';
 
 test('1. AdaptiveCircularLowPass: ignora NaN/Infinity sense corrompre sinState/cosState', () => {
   const filter = new AdaptiveCircularLowPass();
@@ -162,4 +163,39 @@ test('5. parseTowersCsv: accepta lon === 0 (meridià de Greenwich) i descarta fi
   assert.equal(utm1.utm_y, 4600000);
   assert.equal(utm1.lat, null);
   assert.equal(utm1.lon, null);
+});
+
+test('6. generateNextIncidentCode: no col·lisiona després de fusions/eliminacions ni en creuar 9999', () => {
+  // Cas real del bug: G31T-2026-0001 fusionat dins G31T-2026-0002 -> només queda 1 incident, però el següent ha de ser 0003
+  assert.equal(
+    generateNextIncidentCode([{ code: 'G31T-2026-0002' }], 'G31T', 2026),
+    'G31T-2026-0003'
+  );
+
+  // Forats múltiples i altres anys/prefixos ignorats
+  assert.equal(
+    generateNextIncidentCode(
+      [
+        { code: 'G31T-2025-0099' },
+        { code: 'G31T-2026-0002' },
+        { code: 'G31T-2026-0014' },
+        { code: 'DEMO-2026-0103' }
+      ],
+      'G31T',
+      2026
+    ),
+    'G31T-2026-0015'
+  );
+
+  // Mode Demo després de fusionar DEMO-2026-0101 dins DEMO-2026-0103
+  assert.equal(
+    generateNextIncidentCode([{ code: 'DEMO-2026-0103' }], 'DEMO', 2026),
+    'DEMO-2026-0104'
+  );
+
+  // Pas de 4 a 5 dígits sense error lexicogràfic
+  assert.equal(
+    generateNextIncidentCode([{ code: 'G31T-2026-9999' }, { code: 'G31T-2026-10000' }], 'G31T', 2026),
+    'G31T-2026-10001'
+  );
 });
