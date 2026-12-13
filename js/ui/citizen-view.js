@@ -4,7 +4,7 @@
  * d'ús responsable i enviament) amb pantalla completa de confirmació i accés prioritari al 112.
  * @project Guaita31T
  * @module ui/citizen-view
- * @version 3.2.0
+ * @version 3.2.3
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -188,7 +188,7 @@ export function renderCitizenView() {
 
         <div class="citizen-legal-box" role="note">
           <p class="citizen-legal-text">
-            <strong>Ús responsable:</strong> Aquest canal és exclusivament per a observacions reals de fum o foc. Enviar avisos falsos de manera intencionada que mobilitzin serveis d'emergència pot comportar responsabilitats penals (art. 561 del Codi Penal) i sancions administratives. Si informes d'una columna real de bona fe que finalment no suposa cap perill (com una crema autoritzada o vapor), no hi ha cap conseqüència legal.
+            <strong>Ús responsable:</strong> Aquest canal és exclusivament per a observacions reals de fum o foc. Enviar avisos falsos de manera intencionada que mobilitzin serveis d'emergència pot comportar responsabilitats penals (art. 561 del Codi Penal) i sancions administratives. Si informes d'una columna real de bona fe que finalment no suposa cap perill (com una crema autoritzada o fum de xemeneia), no hi ha cap conseqüència legal.
           </p>
           <label class="citizen-legal-check">
             <input id="c-legal-check" type="checkbox" ${cDraft.legalConfirmed ? 'checked' : ''} />

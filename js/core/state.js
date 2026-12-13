@@ -3,7 +3,7 @@
  * perfils de personal, filtres territorials, alertes acústiques i càlcul determinista.
  * @project Guaita31T
  * @module core/state
- * @version 3.2.1
+ * @version 3.2.2
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -77,6 +77,16 @@ export function getIncidentSightings(incidentId) {
  */
 export function getUnassignedSightings() {
   return state.sightings.filter((s) => !s.incident_id && s.validation_status !== 'descartada');
+}
+
+/**
+ * Retorna les visuals descartades sense incident assignat (provinents d'incidents eliminats
+ * o descartades des de la safata), ordenades de més recent a més antiga.
+ */
+export function getArchivedDiscardedSightings(sightingsList = state.sightings) {
+  return (sightingsList || [])
+    .filter((s) => s && !s.incident_id && s.validation_status === 'descartada')
+    .sort((a, b) => new Date(b.captured_at || 0).getTime() - new Date(a.captured_at || 0).getTime());
 }
 
 export function recomputeAllTriangulations() {

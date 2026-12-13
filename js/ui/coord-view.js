@@ -5,7 +5,7 @@
  * safata intel·ligent, suggeriment de torres per ràdio, KML/GeoJSON i auditoria forense.
  * @project Guaita31T
  * @module ui/coord-view
- * @version 3.2.0
+ * @version 3.2.2
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -17,6 +17,7 @@ import {
   getFilteredIncidents,
   getIncidentSightings,
   getUnassignedSightings,
+  getArchivedDiscardedSightings,
   getActiveTowers,
   notifyState
 } from '../core/state.js';
@@ -43,7 +44,8 @@ import {
   openMergeIncidentModal,
   openTowersManagerModal,
   openStatsModal,
-  openStaffManagerModal
+  openStaffManagerModal,
+  openDiscardedArchiveModal
 } from './coord-modals.js';
 import {
   openDemoCodeModal,
@@ -264,6 +266,12 @@ function buildShell(container) {
             </div>
           </div>
           <div id="coord-unassigned-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+          <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <span style="font-size:0.72rem;color:var(--text-muted);">Visuals descartades / eliminades</span>
+            <button id="btn-open-discarded-archive" type="button" class="btn btn-secondary btn-sm" title="Consultar i recuperar visuals descartades o d'incidents eliminats">
+              Arxiu (<span id="archived-discarded-count">0</span>)
+            </button>
+          </div>
         </div>
 
         ${
@@ -388,6 +396,7 @@ Quedaran arxivades per auditoria i desapareixeran d'aquesta llista.`
   document.getElementById('btn-tool-stats').onclick = () => openStatsModal(state.activeSectorFilter);
   document.getElementById('btn-tool-staff').onclick = () => openStaffManagerModal();
   document.getElementById('btn-tool-demo').onclick = () => openDemoCodeModal();
+  document.getElementById('btn-open-discarded-archive').onclick = () => openDiscardedArchiveModal();
   document.getElementById('btn-demo-tour-play').onclick = () => startGuidedDemoTour(0);
   document.getElementById('btn-demo-reset').onclick = () => resetDemoScenarios();
   document.getElementById('btn-demo-exit').onclick = () => exitDemoMode();
@@ -520,6 +529,8 @@ export function renderCoordView() {
   // 2. Safata de visuals pendents d'agrupar
   const unassigned = getUnassignedSightings();
   document.getElementById('unassigned-count').textContent = String(unassigned.length);
+  const archCntEl = document.getElementById('archived-discarded-count');
+  if (archCntEl) archCntEl.textContent = String(getArchivedDiscardedSightings().length);
 
   const btnClearInbox = document.getElementById('btn-clear-inbox');
   if (btnClearInbox) btnClearInbox.classList.toggle('hidden', unassigned.length === 0);
@@ -927,7 +938,7 @@ function renderDetailPanel(inc, sightings) {
       const ok = confirm(
         `Vols eliminar definitivament l'incident ${inc.code} ("${inc.title}")?
 
-Les visuals associades quedaran arxivades com a descartades (no tornaran a la safata pendent).`
+Les visuals associades quedaran a l'Arxiu de visuals descartades (es podran consultar i recuperar en qualsevol moment).`
       );
       if (!ok) return;
       try {

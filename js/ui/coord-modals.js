@@ -7,7 +7,7 @@
  * - Control de personal / agents sense SQL (public.profiles)
  * @project Guaita31T
  * @module ui/coord-modals
- * @version 3.2.1
+ * @version 3.2.3
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -20,6 +20,7 @@ import {
   getActiveTowers,
   getTowerByIdFromState,
   getIncidentSightings,
+  getArchivedDiscardedSightings,
   notifyState
 } from '../core/state.js';
 import {
@@ -844,7 +845,7 @@ export function openStatsModal(sectorFilter = 'ALL') {
           ${st.topUnits.map((u) => `<tr><td>${u.callsign}</td><td>${ROLE_PROFILE[u.role]?.label || u.role}</td><td>${u.total}</td><td>${u.valid}</td><td>${u.outliers}</td></tr>`).join('')}
         </tbody>
       </table>
-      <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v3.2.1 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
+      <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v3.2.3 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
       <script>window.print();</script>
     </body></html>`);
     win.document.close();
@@ -948,4 +949,221 @@ export async function openStaffManagerModal() {
   };
 
   renderStaff();
+}
+
+
+/* ============================================================================
+ * 6. ARXIU DE VISUALS DESCARTADES (CONSULTA I RECUPERACIÓ EN 1 CLIC)
+ * ========================================================================== */
+function escapeArchiveHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export function openDiscardedArchiveModal() {
+  const modal = getOrCreateModal('discarded-archive-modal');
+  let searchQuery = '';
+  let roleFilter = 'ALL';
+
+  const renderArchive = () => {
+    const allArchived = getArchivedDiscardedSightings();
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = allArchived.filter((s) => {
+      if (roleFilter !== 'ALL' && s.observer_role !== roleFilter) return false;
+      if (!q) return true;
+      const hay = `${s.observer_callsign || ''} ${s.smoke_cant?.alineacions || ''} ${formatUtm31T(s.origin_utm_x, s.origin_utm_y)}`.toLowerCase();
+      return hay.includes(q);
+    });
+
+    const activeSelectedInc = state.incidents.find(
+      (i) => i.id === state.selectedIncidentId && !isClosedStatus(i.status)
+    );
+
+    const rowsHtml = filtered.length
+      ? filtered
+          .map((s) => {
+            const prof = ROLE_PROFILE[s.observer_role] || ROLE_PROFILE.pvi;
+            const dt = s.captured_at
+              ? new Date(s.captured_at).toLocaleString('ca-ES', {
+                  day: '2-digit',
+                  month: '2-digit',
+                  hour: '2-digit',
+                  minute: '2-digit'
+                })
+              : '—';
+            const gridTxt = Number.isFinite(s.azimuth_grid_deg) ? `${s.azimuth_grid_deg.toFixed(1)}° UTM` : '—';
+            const magTxt = Number.isFinite(s.azimuth_magnetic_deg) ? `${s.azimuth_magnetic_deg.toFixed(1)}° MAG` : '—';
+            const utmTxt = formatUtm31T(s.origin_utm_x, s.origin_utm_y);
+            const noteTxt = s.smoke_cant?.alineacions || 'Sense observacions';
+            const photoSrc = s.photo_url || s.photo_data || '';
+
+            return `
+              <div class="sub-card" style="display:flex;flex-direction:column;gap:6px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <div>
+                    <strong>${escapeArchiveHtml(s.observer_callsign || 'UNITAT')}</strong>
+                    <span class="pill" style="margin-left:4px;font-size:0.68rem;">${escapeArchiveHtml(prof.label)}</span>
+                  </div>
+                  <span style="font-size:0.74rem;color:var(--text-muted);">${dt} · <strong>${gridTxt}</strong> (${magTxt})</span>
+                </div>
+                <div style="font-size:0.75rem;color:var(--text-muted);font-family:ui-monospace,monospace;">
+                  Origen: ${escapeArchiveHtml(utmTxt)}
+                </div>
+                <div style="font-size:0.78rem;color:var(--text);">
+                  ${escapeArchiveHtml(noteTxt)}
+                </div>
+                ${
+                  photoSrc
+                    ? `<div><a href="${escapeArchiveHtml(photoSrc)}" target="_blank" rel="noopener" style="font-size:0.74rem;font-weight:700;color:var(--forest-green);">Veure fotografia adjunta ↗</a></div>`
+                    : ''
+                }
+                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">
+                  <button type="button" class="btn btn-forest btn-sm" data-arch-inbox="${s.id}">
+                    Tornar a la safata
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-arch-assign="${s.id}" ${activeSelectedInc ? '' : 'disabled'} title="${activeSelectedInc ? `Assignar a ${escapeArchiveHtml(activeSelectedInc.code)}` : 'Selecciona un incident actiu primer'}">
+                    ${activeSelectedInc ? `Assignar a ${escapeArchiveHtml(activeSelectedInc.code)}` : "Assignar a l'actiu"}
+                  </button>
+                  <button type="button" class="btn btn-primary btn-sm" data-arch-newinc="${s.id}">
+                    + Nou incident
+                  </button>
+                </div>
+              </div>
+            `;
+          })
+          .join('')
+      : `<p style="margin:12px 0;font-size:0.84rem;color:var(--text-muted);text-align:center;">
+           ${allArchived.length === 0 ? 'No hi ha cap visual arxivada o descartada fora d’incidents.' : 'Cap visual coincideix amb el filtre aplicat.'}
+         </p>`;
+
+    modal.innerHTML = `
+      <div class="card modal-card" style="max-width:700px;max-height:86dvh;overflow-y:auto;">
+        <div class="card-title">
+          <span>Arxiu de visuals descartades (${allArchived.length})</span>
+          <button id="da-close" type="button" class="btn btn-secondary btn-sm">✕</button>
+        </div>
+        <p style="margin:0 0 10px 0;font-size:0.8rem;color:var(--text-muted);line-height:1.4;">
+          Visuals descartades des de la safata o procedents d'incidents eliminats. Es conserven per auditoria i es poden recuperar en 1 clic.
+        </p>
+
+        <div class="form-grid" style="margin-bottom:10px;">
+          <input id="da-search" type="text" value="${escapeArchiveHtml(searchQuery)}" placeholder="Cercar per indicatiu, nota o UTM..." />
+          <select id="da-role" aria-label="Filtrar per rol">
+            <option value="ALL" ${roleFilter === 'ALL' ? 'selected' : ''}>Tots els rols</option>
+            <option value="tower" ${roleFilter === 'tower' ? 'selected' : ''}>Torre / Guaita fixa</option>
+            <option value="pvi" ${roleFilter === 'pvi' ? 'selected' : ''}>Vigilant / Agent</option>
+            <option value="park_ranger" ${roleFilter === 'park_ranger' ? 'selected' : ''}>Guarda de Parc</option>
+            <option value="citizen" ${roleFilter === 'citizen' ? 'selected' : ''}>Ciutadà</option>
+          </select>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          ${rowsHtml}
+        </div>
+      </div>
+    `;
+
+    modal.classList.remove('hidden');
+    document.getElementById('da-close').onclick = () => modal.classList.add('hidden');
+
+    const inpSearch = document.getElementById('da-search');
+    if (inpSearch) {
+      inpSearch.oninput = (e) => {
+        searchQuery = e.target.value;
+        const pos = e.target.selectionStart;
+        renderArchive();
+        const fresh = document.getElementById('da-search');
+        if (fresh) {
+          fresh.focus();
+          if (typeof pos === 'number') fresh.setSelectionRange(pos, pos);
+        }
+      };
+    }
+
+    const selRole = document.getElementById('da-role');
+    if (selRole) {
+      selRole.onchange = (e) => {
+        roleFilter = e.target.value;
+        renderArchive();
+      };
+    }
+
+    const restoreStatusFor = (s) => (s.observer_role === 'citizen' ? 'pendent' : 'validada');
+
+    modal.querySelectorAll('[data-arch-inbox]').forEach((btn) => {
+      btn.onclick = async () => {
+        const s = state.sightings.find((x) => x.id === btn.dataset.archInbox);
+        if (!s) return;
+        btn.disabled = true;
+        try {
+          await syncService.applySightingLocal({
+            ...s,
+            incident_id: null,
+            validation_status: restoreStatusFor(s)
+          });
+          showToast(`Visual ${s.observer_callsign} recuperada a la safata pendent.`);
+          renderArchive();
+        } catch (err) {
+          btn.disabled = false;
+          showToast(`Error recuperant visual: ${err.message}`);
+        }
+      };
+    });
+
+    modal.querySelectorAll('[data-arch-assign]').forEach((btn) => {
+      btn.onclick = async () => {
+        const s = state.sightings.find((x) => x.id === btn.dataset.archAssign);
+        if (!s || !activeSelectedInc) return;
+        btn.disabled = true;
+        try {
+          await syncService.applySightingLocal({
+            ...s,
+            incident_id: activeSelectedInc.id,
+            validation_status: restoreStatusFor(s)
+          });
+          showToast(`Visual ${s.observer_callsign} recuperada i assignada a ${activeSelectedInc.code}.`);
+          renderArchive();
+        } catch (err) {
+          btn.disabled = false;
+          showToast(`Error assignant visual: ${err.message}`);
+        }
+      };
+    });
+
+    modal.querySelectorAll('[data-arch-newinc]').forEach((btn) => {
+      btn.onclick = async () => {
+        const s = state.sightings.find((x) => x.id === btn.dataset.archNewinc);
+        if (!s) return;
+        const defaultTitle = `Columna recuperada · ${s.observer_callsign} (${Number.isFinite(s.azimuth_grid_deg) ? s.azimuth_grid_deg.toFixed(0) : '—'}°)`;
+        const title = prompt('Nom del nou incident per a aquesta visual recuperada:', defaultTitle);
+        if (!title) return;
+        btn.disabled = true;
+        try {
+          const inc = await syncService.pushIncident({
+            title,
+            sectorId: state.activeSectorFilter === 'ALL' ? 'METRO_NORD' : state.activeSectorFilter,
+            comarca: state.activeComarcaFilter === 'ALL' ? 'Vallès Occidental' : state.activeComarcaFilter
+          });
+          await syncService.applySightingLocal({
+            ...s,
+            incident_id: inc.id,
+            validation_status: restoreStatusFor(s)
+          });
+          state.activeStatusScope = 'ACTIVE';
+          state.selectedIncidentId = inc.id;
+          notifyState('incident_recovered_from_archive');
+          modal.classList.add('hidden');
+          showToast(`Incident ${inc.code} creat amb la visual recuperada de ${s.observer_callsign}.`);
+        } catch (err) {
+          btn.disabled = false;
+          showToast(`Error creant incident des de l'arxiu: ${err.message}`);
+        }
+      };
+    });
+  };
+
+  renderArchive();
 }

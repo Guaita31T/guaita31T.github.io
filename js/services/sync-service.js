@@ -5,7 +5,7 @@
  * - Suporta catàleg dinàmic de torres (`fixed_points`), fusió d'incidents i gestió de personal (`profiles`).
  * @project Guaita31T
  * @module services/sync-service
- * @version 3.2.1
+ * @version 3.2.2
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -921,7 +921,7 @@ class SupabaseAdapter {
     notifyState('sighting_updated');
 
     if (navigator.onLine && sb && authService.isCoordinator()) {
-      await sb
+      const { error } = await sb
         .from('sightings')
         .update({
           incident_id: sighting.incident_id,
@@ -930,6 +930,7 @@ class SupabaseAdapter {
           force_include: Boolean(sighting.force_include)
         })
         .eq('id', sighting.id);
+      if (error) throw error;
     }
   }
 

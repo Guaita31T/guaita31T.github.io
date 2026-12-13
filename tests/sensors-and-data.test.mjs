@@ -19,7 +19,8 @@ import {
   parseTowersCsv
 } from '../js/data/towers-catalog.js';
 import { computeMeridianConvergence, normalizeDeg } from '../js/core/geo-math.js';
-import { generateNextIncidentCode } from '../js/core/state.js';
+import { generateNextIncidentCode, getArchivedDiscardedSightings } from '../js/core/state.js';
+import { computeRadarLabelLayout } from '../js/map/offline-radar.js';
 
 test('1. AdaptiveCircularLowPass: ignora NaN/Infinity sense corrompre sinState/cosState', () => {
   const filter = new AdaptiveCircularLowPass();
@@ -198,4 +199,71 @@ test('6. generateNextIncidentCode: no col·lisiona després de fusions/eliminaci
     generateNextIncidentCode([{ code: 'G31T-2026-9999' }, { code: 'G31T-2026-10000' }], 'G31T', 2026),
     'G31T-2026-10001'
   );
+});
+
+test('7. getArchivedDiscardedSightings: filtra només descartades sense incident i ordena de més recent a més antiga', () => {
+  const sample = [
+    { id: '1', incident_id: null, validation_status: 'descartada', captured_at: '2026-07-15T10:00:00.000Z' },
+    { id: '2', incident_id: 'inc-1', validation_status: 'descartada', captured_at: '2026-07-15T12:00:00.000Z' },
+    { id: '3', incident_id: null, validation_status: 'pendent', captured_at: '2026-07-15T13:00:00.000Z' },
+    { id: '4', incident_id: null, validation_status: 'descartada', captured_at: '2026-07-15T14:00:00.000Z' }
+  ];
+  const archived = getArchivedDiscardedSightings(sample);
+  assert.deepEqual(archived.map((x) => x.id), ['4', '1']);
+});
+
+test('8. computeRadarLabelLayout: evita solapament entre etiqueta FOCUS i observador proper', () => {
+  const bounds = { x1: 56, y1: 48, x2: 740, y2: 522 };
+  const focusPt = { x: 350, y: 240 };
+  const items = [
+    {
+      id: 'focus-label',
+      kind: 'focus',
+      ax: focusPt.x,
+      ay: focusPt.y,
+      markerRadius: 8,
+      avoidRadius: 42,
+      text: 'FOCUS · 31T 421100 E · 4597409 N',
+      fontSize: 11,
+      padX: 7,
+      padY: 3.5
+    },
+    {
+      id: 'obs-623',
+      kind: 'observer',
+      ax: 440,
+      ay: 248,
+      markerRadius: 7,
+      awayFrom: focusPt,
+      text: 'CIUTADA-623 (275°)',
+      fontSize: 10.5,
+      padX: 5,
+      padY: 2.5
+    },
+    {
+      id: 'obs-963',
+      kind: 'observer',
+      ax: 430,
+      ay: 192,
+      markerRadius: 7,
+      awayFrom: focusPt,
+      text: 'CIUTADA-963 (246°)',
+      fontSize: 10.5,
+      padX: 5,
+      padY: 2.5
+    }
+  ];
+
+  const placed = computeRadarLabelLayout(items, bounds, []);
+  assert.equal(placed.length, 3);
+
+  for (let i = 0; i < placed.length; i++) {
+    for (let j = i + 1; j < placed.length; j++) {
+      const a = placed[i].box;
+      const b = placed[j].box;
+      const overlapX = Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1);
+      const overlapY = Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1);
+      assert.equal(overlapX > 0 && overlapY > 0, false, `Solapament detectat entre ${placed[i].id} i ${placed[j].id}`);
+    }
+  }
 });
