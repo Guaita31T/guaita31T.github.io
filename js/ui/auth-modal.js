@@ -51,13 +51,13 @@ export function openAuthModal(portal = 'agent') {
                <p style="font-size:0.8rem;color:var(--text-muted);margin:0 0 12px 0;">
                  ${
                    isCoordTab
-                     ? 'Accés exclusiu per a Tècnics de Sector i Sala de Control (CECAT) amb rol <strong>coord</strong>.'
+                     ? 'Accés exclusiu per a Tècnics de Sector i Sala de Control (Coordinació PVI) amb rol <strong>coord</strong>.'
                      : 'Accés individual per a cada Vigilant / Agent, Torre de guaita o Guarda de Parc amb el seu compte personal.'
                  }
                </p>
                <form id="auth-form" style="display:flex;flex-direction:column;gap:10px;">
                  <label class="field-lbl">Usuari (correu assignat)
-                   <input id="auth-email" type="email" required autocomplete="username" placeholder="${isCoordTab ? 'cecat@guaita31t.cat' : 'agent01@guaita31t.cat'}" />
+                   <input id="auth-email" type="email" required autocomplete="username" placeholder="${isCoordTab ? 'coord@guaita31t.cat' : 'agent01@guaita31t.cat'}" />
                  </label>
                  <label class="field-lbl">Contrasenya
                    <input id="auth-pass" type="password" required autocomplete="current-password" />

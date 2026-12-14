@@ -455,7 +455,7 @@ export function renderCoordView() {
         <div class="card" style="text-align:center;padding:24px;">
           <h2 style="margin:0 0 8px 0;">Accés restringit a Coordinació</h2>
           <p style="font-size:0.88rem;color:var(--text-muted);margin:0 0 14px 0;">
-            Només els comptes amb rol <strong>coord</strong> (Sala de Control / CECAT) poden accedir a aquest tauler.
+            Només els comptes amb rol <strong>coord</strong> (Sala de Control / Coordinació PVI) poden accedir a aquest tauler.
           </p>
           <button id="coord-login-gate" class="btn btn-primary">Accés Coordinació</button>
         </div>
@@ -669,14 +669,14 @@ function renderDetailPanel(inc, sightings) {
   lastDetailIncidentId = inc.id;
 
   const tri = inc.triangulation || {};
+  let muniInfo = tri.converged ? getCachedMunicipality(inc.calc_utm_x, inc.calc_utm_y) : null;
   const links = buildMapLinks(inc.calc_lat, inc.calc_lon, inc.calc_utm_x, inc.calc_utm_y, {
     code: inc.code,
     radiusM: inc.uncertainty_radius_m,
-    municipality: (typeof municipalityInfo !== 'undefined' ? municipalityInfo?.municipality : getCachedMunicipality(inc.calc_utm_x, inc.calc_utm_y)?.municipality) || '',
+    municipality: muniInfo?.municipality || '',
     isPreliminary: Boolean(inc.triangulation?.isPreliminary)
   });
   const radioSuggest = suggestConfirmationTowers(inc, getActiveTowers(), sightings, 2);
-  let muniInfo = tri.converged ? getCachedMunicipality(inc.calc_utm_x, inc.calc_utm_y) : null;
 
   const cutAngleTxt = Number.isFinite(inc.max_cut_angle_deg) ? `${inc.max_cut_angle_deg.toFixed(1)}°` : '—';
   const alertsHtml = [

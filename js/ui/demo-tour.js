@@ -218,7 +218,7 @@ export function buildDemoScenariosPayload() {
     {
       id: generateUuid(),
       incident_id: inc1Id,
-      actor_callsign: 'CECAT (Mode Demo)',
+      actor_callsign: 'Sala de Control (Mode Demo)',
       action: 'INCIDENT_UPDATED',
       payload_diff: { status_from: 'detectat', status_to: 'en_verificacio', unit_from: '', unit_to: 'AG-MN-01' },
       created_at: new Date(now - 3 * 60000).toISOString()
@@ -234,7 +234,7 @@ export function buildDemoScenariosPayload() {
     {
       id: generateUuid(),
       incident_id: inc1Id,
-      actor_callsign: 'CECAT (Mode Demo)',
+      actor_callsign: 'Sala de Control (Mode Demo)',
       action: 'INCIDENT_CREATED',
       payload_diff: { code: 'DEMO-2026-0101', status: 'detectat' },
       created_at: new Date(now - 8 * 60000).toISOString()
@@ -242,7 +242,7 @@ export function buildDemoScenariosPayload() {
   ];
 
   const profiles = [
-    { id: 'demo-coord-1', callsign: 'CECAT-DIBA', role: 'coord', sector_id: 'METRO_NORD', is_active: true },
+    { id: 'demo-coord-1', callsign: 'COORD-DIBA', role: 'coord', sector_id: 'METRO_NORD', is_active: true },
     { id: 'demo-pvi-1', callsign: 'AG-MN-01', role: 'pvi', sector_id: 'METRO_NORD', is_active: true },
     { id: 'demo-pvi-2', callsign: 'AG-MS-02', role: 'pvi', sector_id: 'METRO_SUD', is_active: true },
     { id: 'demo-tower-1', callsign: 'T-OBAC', role: 'tower', sector_id: 'METRO_NORD', is_active: true },

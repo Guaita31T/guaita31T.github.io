@@ -9,7 +9,7 @@
     "simulatorMode": "Mode Simulador DIBA"
   },
   "roles": {
-    "coord": "Coordinació / CeCor",
+    "coord": "Coordinació / Sala de Control",
     "field": "Vigilant / Agent",
     "citizen": "Avís Ciutadà"
   },
