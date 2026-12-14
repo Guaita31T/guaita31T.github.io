@@ -2,14 +2,14 @@
  * @fileoverview Service Worker de Guaita31T: App Shell offline i memòria cau de tessel·les ICGC/OSM.
  * @project Guaita31T
  * @module sw
- * @version 3.2.8
+ * @version 3.2.9
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
-const SHELL_CACHE = 'guaita31t-shell-v3.2.8';
-const TILES_CACHE = 'guaita31t-tiles-v3.2.8';
+const SHELL_CACHE = 'guaita31t-shell-v3.2.9';
+const TILES_CACHE = 'guaita31t-tiles-v3.2.9';
 const MAX_TILES_CACHED = 600;
 
 const APP_SHELL_ASSETS = [
@@ -22,6 +22,9 @@ const APP_SHELL_ASSETS = [
   './assets/icons/icon-192.png',
   './assets/icons/icon-512.png',
   './assets/icons/icon-maskable-512.png',
+  './vendor/leaflet/leaflet.css',
+  './vendor/leaflet/leaflet.js',
+  './vendor/supabase/supabase.min.js',
   './css/tokens.css',
   './css/layout.css',
   './css/components.css',
@@ -123,7 +126,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   event.respondWith(
-    caches.match(request).then((cached) => {
+    caches.match(request, { ignoreSearch: request.mode === 'navigate' }).then((cached) => {
       if (cached) return cached;
       return fetch(request)
         .then((networkRes) => {
@@ -133,7 +136,11 @@ self.addEventListener('fetch', (event) => {
           }
           return networkRes;
         })
-        .catch(() => caches.match('./index.html'));
+        .catch(() =>
+          request.mode === 'navigate'
+            ? caches.match('./index.html')
+            : new Response('', { status: 503, statusText: 'Offline' })
+        );
     })
   );
 });

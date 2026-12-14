@@ -3,7 +3,7 @@
  * Vigilant / Agent), amb compte individual per agent i neteja segura en tancar sessió.
  * @project Guaita31T
  * @module services/auth-service
- * @version 2.4.0
+ * @version 3.2.9
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -42,14 +42,28 @@ export const authService = {
   user: null,
   profile: null,
 
+  applyProfileToState(data) {
+    if (!data) return null;
+    this.profile = data;
+    state.fieldProfile.callsign = data.callsign;
+    state.fieldProfile.observerRole = data.role === 'coord' ? 'pvi' : data.role;
+    state.fieldProfile.sectorId = data.sector_id;
+    state.fieldProfile.towerId = data.default_tower_id || null;
+    return this.profile;
+  },
+
   async init() {
     const sb = getSupabaseClient();
     if (!sb) return null;
 
-    const { data } = await sb.auth.getSession();
-    if (data?.session?.user) {
-      this.user = data.session.user;
-      await this.loadProfile();
+    try {
+      const { data } = await sb.auth.getSession();
+      if (data?.session?.user) {
+        this.user = data.session.user;
+        await this.loadProfile();
+      }
+    } catch (err) {
+      console.warn('[Auth] Error recuperant sessió local:', err?.message || err);
     }
 
     sb.auth.onAuthStateChange(async (event, session) => {
@@ -60,9 +74,10 @@ export const authService = {
         notifyState(event === 'SIGNED_IN' ? 'auth_signed_in' : 'auth_changed');
       } else {
         state.demoMode = false;
-    state.incidents = [];
+        state.incidents = [];
         state.sightings = [];
         state.selectedIncidentId = null;
+        await offlineStorage.saveMeta('cached_auth_profile', null).catch(() => {});
         notifyState('auth_signed_out');
       }
     });
@@ -74,20 +89,36 @@ export const authService = {
     const sb = getSupabaseClient();
     if (!sb || !this.user) return null;
 
-    const { data, error } = await sb
-      .from('profiles')
-      .select('id, callsign, role, sector_id, default_tower_id, is_active')
-      .eq('id', this.user.id)
-      .single();
+    const restoreCachedProfile = async () => {
+      try {
+        const cached = await offlineStorage.getMeta('cached_auth_profile');
+        if (cached && cached.id === this.user.id) {
+          return this.applyProfileToState(cached);
+        }
+      } catch {}
+      return null;
+    };
 
-    if (!error && data) {
-      this.profile = data;
-      state.fieldProfile.callsign = data.callsign;
-      state.fieldProfile.observerRole = data.role === 'coord' ? 'pvi' : data.role;
-      state.fieldProfile.sectorId = data.sector_id;
-      state.fieldProfile.towerId = data.default_tower_id || null;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return restoreCachedProfile();
     }
-    return this.profile;
+
+    try {
+      const { data, error } = await sb
+        .from('profiles')
+        .select('id, callsign, role, sector_id, default_tower_id, is_active')
+        .eq('id', this.user.id)
+        .single();
+
+      if (!error && data) {
+        await offlineStorage.saveMeta('cached_auth_profile', data).catch(() => {});
+        return this.applyProfileToState(data);
+      }
+    } catch (err) {
+      console.warn('[Auth] Perfil no accessible per xarxa, usant cau local:', err?.message || err);
+    }
+
+    return restoreCachedProfile();
   },
 
   /**
@@ -132,12 +163,18 @@ export const authService = {
 
   async signOut() {
     const sb = getSupabaseClient();
-    if (sb) await sb.auth.signOut();
+    if (sb) {
+      try {
+        await sb.auth.signOut();
+      } catch {}
+    }
     this.user = null;
     this.profile = null;
+    state.demoMode = false;
     state.incidents = [];
     state.sightings = [];
     state.selectedIncidentId = null;
+    await offlineStorage.saveMeta('cached_auth_profile', null).catch(() => {});
     await offlineStorage.clearOperationalData();
     state.offlineQueueCount = 0;
     notifyState('auth_signed_out');

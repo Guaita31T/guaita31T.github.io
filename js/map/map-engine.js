@@ -4,7 +4,7 @@
  * de distància i rumb UTM, selector de punt al mapa, raigs i el·lipse d'incertesa al 95%.
  * @project Guaita31T
  * @module map/map-engine
- * @version 3.2.0
+ * @version 3.2.9
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -78,9 +78,20 @@ export class MapEngine {
     }
 
     const container = document.getElementById(mapContainerId);
-    if (!container || typeof L === 'undefined') return;
+    if (!container) return;
+    if (typeof L === 'undefined') {
+      container.innerHTML =
+        '<div style="display:grid;place-items:center;height:100%;padding:20px;text-align:center;color:var(--text-muted);font-size:0.86rem;font-weight:700;">Motor de mapa Leaflet no disponible offline. Fes servir el botó «Radar Offline SVG» per operar sense cobertura.</div>';
+      return;
+    }
 
-    this.map = L.map(container, { zoomControl: true }).setView([41.54, 2.02], 10);
+    try {
+      this.map = L.map(container, { zoomControl: true }).setView([41.54, 2.02], 10);
+    } catch (err) {
+      console.warn('[MapEngine] Error inicialitzant Leaflet, disponible Radar Offline SVG:', err?.message || err);
+      this.map = null;
+      return;
+    }
 
     this.baseLayers = {
       icgc_topo: L.tileLayer(

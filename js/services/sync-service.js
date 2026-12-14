@@ -5,7 +5,7 @@
  * - Suporta catàleg dinàmic de torres (`fixed_points`), fusió d'incidents i gestió de personal (`profiles`).
  * @project Guaita31T
  * @module services/sync-service
- * @version 3.2.2
+ * @version 3.2.9
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -505,12 +505,16 @@ class SupabaseAdapter {
   async loadTowers() {
     const sb = getSupabaseClient();
     if (navigator.onLine && sb) {
-      const { data, error } = await sb.from('fixed_points').select('*').order('code', { ascending: true });
-      if (!error && Array.isArray(data) && data.length > 0) {
-        state.towers = data.map(normalizeTowerRecord);
-        await offlineStorage.replaceAllTowers(state.towers);
-        notifyState('towers_updated');
-        return state.towers;
+      try {
+        const { data, error } = await sb.from('fixed_points').select('*').order('code', { ascending: true });
+        if (!error && Array.isArray(data) && data.length > 0) {
+          state.towers = data.map(normalizeTowerRecord);
+          await offlineStorage.replaceAllTowers(state.towers);
+          notifyState('towers_updated');
+          return state.towers;
+        }
+      } catch (err) {
+        console.warn('[Towers] Error de xarxa, carregant catàleg local:', err?.message || err);
       }
     }
     const local = await offlineStorage.getAllTowers();
@@ -650,20 +654,32 @@ class SupabaseAdapter {
       return;
     }
 
-    if (!navigator.onLine) {
+    const hydrateFromLocalCache = async () => {
       const [localInc, localSights] = await Promise.all([
         offlineStorage.getAllIncidents(),
         offlineStorage.getAllSightings()
       ]);
       state.incidents = localInc;
       state.sightings = localSights;
+      if (!state.selectedIncidentId && state.incidents.length > 0) {
+        state.selectedIncidentId = state.incidents[0].id;
+      }
       recomputeAllTriangulations();
       notifyState('bootstrap');
+    };
+
+    if (!navigator.onLine) {
+      await hydrateFromLocalCache();
       return;
     }
 
-    await this.pullRemoteSnapshot();
-    this.subscribeRealtime();
+    try {
+      await this.pullRemoteSnapshot();
+      this.subscribeRealtime();
+    } catch (err) {
+      console.warn('[Sync] Sense resposta remota, arrencant des de cau local IndexedDB:', err?.message || err);
+      await hydrateFromLocalCache();
+    }
   }
 
   async pullRemoteSnapshot() {

@@ -3,7 +3,7 @@
  * Guaita31T arrenca automàticament en Mode Simulador DIBA sense servidor.
  * @project Guaita31T
  * @module config/supabase-config
- * @version 2.1.1
+ * @version 3.2.9
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -17,5 +17,5 @@ export const SUPABASE_CONFIG = {
 };
 
 export function hasSupabaseCredentials() {
-  return Boolean(SUPABASE_CONFIG.url && SUPABASE_CONFIG.anonKey && typeof window !== 'undefined' && typeof window.supabase !== 'undefined');
+  return Boolean(SUPABASE_CONFIG.url && SUPABASE_CONFIG.anonKey && typeof window !== 'undefined' && typeof window.supabase?.createClient === 'function');
 }
