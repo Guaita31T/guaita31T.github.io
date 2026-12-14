@@ -1,6 +1,6 @@
 -- =============================================================================
 -- Guaita31T — Esquema PostgreSQL / PostGIS, Seguretat RLS, Auditoria i Realtime
--- @version 2.9.1
+-- @version 3.3.0
 -- @author Lluís Calsina Pipó - Guaita31T
 -- @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
 -- @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).

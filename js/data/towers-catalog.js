@@ -3,7 +3,7 @@
  * (12 xarxa Collserola/AMB + 9 xarxa DIBA en ETRS89 UTM 31T) i opcions de descripció de columna de fum.
  * @project Guaita31T
  * @module data/towers-catalog
- * @version 3.2.4
+ * @version 3.3.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -405,3 +405,80 @@ export const SMOKE_CANT_OPTIONS = {
     { value: 'desconegut', label: 'Desconegut' }
   ]
 };
+
+const VALID_STAFF_CSV_ROLES = new Set(['coord', 'pvi', 'tower', 'park_ranger']);
+const STAFF_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function parseBooleanCell(raw, defaultValue = true) {
+  if (raw === null || raw === undefined) return defaultValue;
+  const s = String(raw).trim().toLowerCase();
+  if (!s) return defaultValue;
+  if (['false', '0', 'no', 'n', 'baixa', 'inactiu', 'inactiva', 'bloquejat', 'bloquejada'].includes(s)) {
+    return false;
+  }
+  if (['true', '1', 'si', 'sí', 's', 'alta', 'actiu', 'activa'].includes(s)) {
+    return true;
+  }
+  return defaultValue;
+}
+
+/**
+ * Parseja un CSV d'altes, actualitzacions de torn o baixes massives de personal PVI.
+ * Capçaleres admeses: email, password (opcional en actualitzacions/baixes), callsign, role, sector_id, is_active.
+ */
+export function parseStaffCsv(csvText) {
+  const lines = String(csvText || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 2) return { rows: [], errors: [] };
+
+  const sep = lines[0].includes(';') ? ';' : ',';
+  const headers = lines[0].split(sep).map((h) => h.trim().toLowerCase().replace(/^"|"$/g, ''));
+  const idx = (name) => headers.indexOf(name);
+  const readCol = (cols, name) => {
+    const i = idx(name);
+    return i >= 0 && i < cols.length ? cols[i] : '';
+  };
+
+  const rows = [];
+  const errors = [];
+
+  for (let i = 1; i < lines.length; i++) {
+    const cols = lines[i].split(sep).map((c) => c.trim().replace(/^"|"$/g, ''));
+    const email = (readCol(cols, 'email') || readCol(cols, 'correu')).toLowerCase();
+    const callsign = (readCol(cols, 'callsign') || readCol(cols, 'indicatiu')).toUpperCase();
+    const roleRaw = (readCol(cols, 'role') || readCol(cols, 'rol') || 'pvi').toLowerCase();
+    const sector_id = (readCol(cols, 'sector_id') || readCol(cols, 'sector') || 'METRO_NORD').toUpperCase();
+    const password = readCol(cols, 'password') || readCol(cols, 'contrasenya') || '';
+    const is_active = parseBooleanCell(readCol(cols, 'is_active') || readCol(cols, 'actiu'), true);
+
+    if (!STAFF_EMAIL_RE.test(email)) {
+      errors.push({ line: i + 1, email, reason: 'Correu invàlid' });
+      continue;
+    }
+    if (!callsign) {
+      errors.push({ line: i + 1, email, reason: 'Indicatiu buit' });
+      continue;
+    }
+    if (!VALID_STAFF_CSV_ROLES.has(roleRaw)) {
+      errors.push({ line: i + 1, email, reason: `Rol no vàlid (${roleRaw})` });
+      continue;
+    }
+    if (password && password.length < 8) {
+      errors.push({ line: i + 1, email, reason: 'Contrasenya inferior a 8 caràcters' });
+      continue;
+    }
+
+    rows.push({
+      email,
+      password,
+      callsign,
+      role: roleRaw,
+      sector_id,
+      is_active
+    });
+  }
+
+  return { rows, errors };
+}

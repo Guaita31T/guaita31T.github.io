@@ -7,7 +7,7 @@
  * - Control de personal / agents sense SQL (public.profiles)
  * @project Guaita31T
  * @module ui/coord-modals
- * @version 3.2.5
+ * @version 3.3.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -36,10 +36,12 @@ import {
   SECTORS_CATALOG,
   getAllComarques,
   getSectorNameById,
-  parseTowersCsv
+  parseTowersCsv,
+  parseStaffCsv
 } from '../data/towers-catalog.js';
+import { APP_VERSION } from '../config/supabase-config.js';
 
-export { parseTowersCsv };
+export { parseTowersCsv, parseStaffCsv };
 
 function validateUtm31TInput(utmX, utmY) {
   if (!Number.isFinite(utmX) || !Number.isFinite(utmY)) {
@@ -852,7 +854,7 @@ export function openStatsModal(sectorFilter = 'ALL') {
           ${st.topUnits.map((u) => `<tr><td>${escapeHtml(u.callsign)}</td><td>${escapeHtml(ROLE_PROFILE[u.role]?.label || u.role)}</td><td>${u.total}</td><td>${u.valid}</td><td>${u.outliers}</td></tr>`).join('')}
         </tbody>
       </table>
-      <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v3.2.8 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
+      <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v${APP_VERSION} · Generat el ${new Date().toLocaleString('ca-ES')}</div>
       <script>window.print();</script>
     </body></html>`);
     win.document.close();
@@ -862,12 +864,23 @@ export function openStatsModal(sectorFilter = 'ALL') {
 /* ============================================================================
  * 5. CONTROL DE PERSONAL / AGENTS SENSE SQL (public.profiles)
  * ========================================================================== */
+function generateStrongTempPassword() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%';
+  const arr = new Uint8Array(12);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(arr);
+  } else {
+    for (let i = 0; i < arr.length; i++) arr[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(arr, (b) => chars[b % chars.length]).join('');
+}
+
 export async function openStaffManagerModal() {
   const modal = getOrCreateModal('staff-manager-modal');
   modal.innerHTML = `
-    <div class="card modal-card" style="max-width:760px;">
+    <div class="card modal-card" style="max-width:780px;">
       <div class="card-title">
-        <span>Gestió de Personal i Accessos (sense SQL)</span>
+        <span>Gestió de Personal i Accessos (sense consola Supabase)</span>
         <button id="sm-close" type="button" class="btn btn-secondary btn-sm">✕</button>
       </div>
       <p style="font-size:0.84rem;color:var(--text-muted);">Carregant usuaris operatius...</p>
@@ -876,6 +889,7 @@ export async function openStaffManagerModal() {
   document.getElementById('sm-close').onclick = () => modal.classList.add('hidden');
 
   let profiles = [];
+  let sectorFilter = 'ALL';
   try {
     profiles = await syncService.loadProfiles();
   } catch (err) {
@@ -884,26 +898,79 @@ export async function openStaffManagerModal() {
   }
 
   const renderStaff = () => {
+    const visibleProfiles = profiles.filter((p) => sectorFilter === 'ALL' || p.sector_id === sectorFilter);
+    const activeNonCoordCount = visibleProfiles.filter((p) => p.is_active && p.role !== 'coord').length;
+
     modal.innerHTML = `
-      <div class="card modal-card" style="max-width:780px;max-height:88dvh;overflow-y:auto;">
+      <div class="card modal-card" style="max-width:820px;max-height:88dvh;overflow-y:auto;">
         <div class="card-title">
           <span>Gestió de Personal i Accessos (${profiles.length} comptes)</span>
           <button id="sm-close" type="button" class="btn btn-secondary btn-sm">✕</button>
         </div>
 
-        <p style="margin:0 0 12px 0;font-size:0.8rem;color:var(--text-muted);">
-          Modifica l'indicatiu, el rol o el sector assignat, o activa/desactiva immediatament l'accés d'un agent sense tocar SQL.
-          Per donar d'alta un correu i contrasenya nous, crea l'usuari a Supabase → Authentication → Users.
+        <p style="margin:0 0 10px 0;font-size:0.8rem;color:var(--text-muted);line-height:1.4;">
+          Dona d'alta comptes nous, importa altes/baixes massives per CSV en canvis de torn o bloqueja l'accés d'un sector sencer sense tocar Supabase. (En entorns corporatius també compatible amb SSO SAML 2.0 / OIDC).
         </p>
+
+        <form id="sm-create-form" class="sub-card" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
+          <div style="font-size:0.8rem;font-weight:800;color:var(--forest-green);">
+            + Alta de nou usuari operatiu
+          </div>
+          <div class="form-grid-3">
+            <label class="field-lbl">Correu electrònic
+              <input id="sm-new-email" type="email" required placeholder="agent12@diba.cat" />
+            </label>
+            <label class="field-lbl">Contrasenya inicial (mín. 8)
+              <div style="display:flex;gap:4px;">
+                <input id="sm-new-pass" type="text" minlength="8" required placeholder="Contrasenya temporal" style="flex:1;" />
+                <button id="sm-gen-pass" type="button" class="btn btn-secondary btn-sm" title="Generar contrasenya segura aleatòria">Gen.</button>
+              </div>
+            </label>
+            <label class="field-lbl">Indicatiu oficial
+              <input id="sm-new-callsign" type="text" required placeholder="Ex. AG-MN-12" />
+            </label>
+          </div>
+          <div class="form-grid-3" style="align-items:end;">
+            <label class="field-lbl">Rol operatiu
+              <select id="sm-new-role">
+                <option value="pvi">Vigilant / Agent</option>
+                <option value="tower">Torre / Guaita</option>
+                <option value="park_ranger">Guarda de Parc</option>
+                <option value="coord">Coordinació</option>
+              </select>
+            </label>
+            <label class="field-lbl">Sector
+              <select id="sm-new-sector">
+                ${SECTORS_CATALOG.map((s) => `<option value="${escapeAttr(s.id)}">${escapeHtml(s.name)}</option>`).join('')}
+              </select>
+            </label>
+            <button id="sm-create-submit" type="submit" class="btn btn-forest btn-sm" style="height:36px;">+ Crear compte</button>
+          </div>
+        </form>
+
+        <div class="sub-card" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
+          <select id="sm-filter-sector" aria-label="Filtrar comptes per sector" style="max-width:200px;">
+            <option value="ALL" ${sectorFilter === 'ALL' ? 'selected' : ''}>Tots els sectors (${profiles.length})</option>
+            ${SECTORS_CATALOG.map((s) => `<option value="${escapeAttr(s.id)}" ${sectorFilter === s.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
+          </select>
+          <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
+            Importar CSV (altes/baixes)
+            <input id="sm-csv-file" type="file" accept=".csv,text/csv" style="display:none;" />
+          </label>
+          <button id="sm-csv-tpl" type="button" class="btn btn-secondary btn-sm">Plantilla CSV</button>
+          <button id="sm-bulk-deact" type="button" class="btn btn-danger-outline btn-sm" style="margin-left:auto;" ${activeNonCoordCount === 0 ? 'disabled' : ''} title="Bloqueja tots els agents no-coord del filtre actual (canvi de torn o fi de campanya)">
+            Baixa massiva (${activeNonCoordCount})
+          </button>
+        </div>
 
         <div style="display:flex;flex-direction:column;gap:8px;">
           ${
-            profiles.length
-              ? profiles
+            visibleProfiles.length
+              ? visibleProfiles
                   .map(
                     (p) => `
                   <div class="staff-row ${p.is_active ? '' : 'is-inactive'}" data-staff-id="${escapeAttr(p.id)}">
-                    <input type="text" class="sm-callsign" value="${escapeAttr(p.callsign)}" aria-label="Indicatiu" />
+                    <input type="text" class="sm-callsign" value="${escapeAttr(p.callsign)}" aria-label="Indicatiu" title="${p.email ? escapeAttr(p.email) : 'Indicatiu'}" />
                     <select class="sm-role" aria-label="Rol">
                       <option value="coord" ${p.role === 'coord' ? 'selected' : ''}>Coordinació</option>
                       <option value="pvi" ${p.role === 'pvi' ? 'selected' : ''}>Vigilant / Agent</option>
@@ -921,13 +988,98 @@ export async function openStaffManagerModal() {
                   </div>`
                   )
                   .join('')
-              : '<p style="font-size:0.84rem;color:var(--text-muted);">No hi ha perfils registrats encara a public.profiles.</p>'
+              : '<p style="font-size:0.84rem;color:var(--text-muted);">No hi ha comptes amb aquest filtre.</p>'
           }
         </div>
       </div>
     `;
 
     document.getElementById('sm-close').onclick = () => modal.classList.add('hidden');
+
+    document.getElementById('sm-gen-pass').onclick = () => {
+      document.getElementById('sm-new-pass').value = generateStrongTempPassword();
+    };
+
+    document.getElementById('sm-filter-sector').onchange = (e) => {
+      sectorFilter = e.target.value;
+      renderStaff();
+    };
+
+    document.getElementById('sm-create-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const submitBtn = document.getElementById('sm-create-submit');
+      const email = document.getElementById('sm-new-email').value.trim().toLowerCase();
+      const password = document.getElementById('sm-new-pass').value.trim();
+      const callsign = document.getElementById('sm-new-callsign').value.trim().toUpperCase();
+      const role = document.getElementById('sm-new-role').value;
+      const sector_id = document.getElementById('sm-new-sector').value;
+
+      if (password.length < 8) {
+        showToast('La contrasenya ha de tenir com a mínim 8 caràcters.');
+        return;
+      }
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Creant...';
+      try {
+        await syncService.createStaffUser({ email, password, callsign, role, sector_id, is_active: true });
+        profiles = [...state.profiles];
+        showToast(`Compte ${callsign} (${email}) creat i activat.`);
+        renderStaff();
+      } catch (err) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = '+ Crear compte';
+        showToast(`Error creant usuari: ${err.message}`);
+      }
+    };
+
+    document.getElementById('sm-csv-tpl').onclick = () => {
+      const csv = [
+        'email,password,callsign,role,sector_id,is_active',
+        'agent10@diba.cat,Campanya2026!,AG-MN-10,pvi,METRO_NORD,true',
+        'torre.obac@diba.cat,GuaitaObac26!,T-OBAC,tower,METRO_NORD,true',
+        'agent.antic@diba.cat,,AG-MS-04,pvi,METRO_SUD,false'
+      ].join('\n');
+      downloadFile('guaita31t_plantilla_personal.csv', csv, 'text/csv;charset=utf-8');
+    };
+
+    document.getElementById('sm-csv-file').onchange = async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const { rows, errors: parseErrs } = parseStaffCsv(text);
+        if (!rows.length) {
+          showToast('El CSV no conté files vàlides (calen email, callsign, role i sector_id).');
+          return;
+        }
+        const res = await syncService.bulkImportStaffUsers(rows);
+        profiles = [...state.profiles];
+        const totalErrs = parseErrs.length + (res.errors?.length || 0);
+        showToast(
+          `CSV processat: ${res.created || 0} altes, ${res.updated || 0} actualitzacions${totalErrs ? ` (${totalErrs} errors)` : ''}.`
+        );
+        renderStaff();
+      } catch (err) {
+        showToast(`Error important CSV de personal: ${err.message}`);
+      }
+    };
+
+    document.getElementById('sm-bulk-deact').onclick = async () => {
+      const scopeLabel = sectorFilter === 'ALL' ? 'tots els sectors' : getSectorNameById(sectorFilter);
+      const ok = confirm(
+        `Vols donar de baixa (bloquejar l'accés) als ${activeNonCoordCount} agents/torres actius de ${scopeLabel}?\n\nEls comptes de Coordinació no es veuran afectats i qualsevol agent es podrà reactivar després.`
+      );
+      if (!ok) return;
+      try {
+        const res = await syncService.bulkDeactivateStaff({ sectorId: sectorFilter });
+        profiles = [...state.profiles];
+        showToast(`${res.deactivatedCount || 0} comptes operatius desactivats (${scopeLabel}).`);
+        renderStaff();
+      } catch (err) {
+        showToast(`Error en baixa massiva: ${err.message}`);
+      }
+    };
 
     modal.querySelectorAll('.staff-row').forEach((row) => {
       const id = row.dataset.staffId;

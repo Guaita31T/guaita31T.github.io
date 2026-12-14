@@ -4,7 +4,7 @@
  * i mòbil (obertura directa a OsmAnd/OruxMaps via geo: + GPS en directe).
  * @project Guaita31T
  * @module ui/focus-view
- * @version 3.2.5
+ * @version 3.3.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -15,6 +15,7 @@ import { startGpsWatch } from '../hardware/geo-sensor.js';
 import { ICGC_LIMITS_WMS_URL, ICGC_LIMITS_WMS_LAYERS, CATASTRO_WMS_URL } from '../map/map-engine.js';
 import { openQrModal } from '../utils/qr-svg.js';
 import { escapeHtml, escapeAttr, safeHttpUrl } from '../utils/sanitize.js';
+import { APP_VERSION } from '../config/supabase-config.js';
 import { showToast } from '../app.js';
 
 let focusMap = null;
@@ -38,7 +39,7 @@ function escapeXml(str = '') {
 function downloadSingleFocusGpx({ lat, lon, radiusM, code, muni, utmText }) {
   const desc = `${code}${muni ? ` · ${muni}` : ''} | ETRS89 ${utmText}${radiusM > 0 ? ` (±${Math.round(radiusM)} m)` : ''}`;
   const gpx = `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Guaita31T v3.2.5" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="Guaita31T v${APP_VERSION}" xmlns="http://www.topografix.com/GPX/1/1">
   <metadata>
     <name>${escapeXml(`Guaita31T · ${code}`)}</name>
     <time>${new Date().toISOString()}</time>

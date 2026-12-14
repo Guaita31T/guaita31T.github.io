@@ -3,7 +3,7 @@
  * i sanejament de catàleg de torres (normalizeTowerRecord, parseTowersCsv).
  * Execució: node --test tests/sensors-and-data.test.mjs
  * @project Guaita31T
- * @version 3.2.0
+ * @version 3.3.0
  */
 
 import test from 'node:test';
@@ -17,13 +17,15 @@ import {
   toFiniteOrNull,
   normalizeTowerRecord,
   parseTowersCsv,
-  SMOKE_CANT_OPTIONS
+  SMOKE_CANT_OPTIONS,
+  parseStaffCsv
 } from '../js/data/towers-catalog.js';
 import { computeMeridianConvergence, normalizeDeg } from '../js/core/geo-math.js';
 import { generateNextIncidentCode, getArchivedDiscardedSightings } from '../js/core/state.js';
 import { computeRadarLabelLayout } from '../js/map/offline-radar.js';
 import { formatSmokeCantSummary } from '../js/core/labels.js';
 import { escapeHtml, escapeAttr, safeImageSrc, safeHttpUrl } from '../js/utils/sanitize.js';
+import { APP_VERSION, FEATURE_FLAGS, SUPABASE_CONFIG } from '../js/config/supabase-config.js';
 
 test('1. AdaptiveCircularLowPass: ignora NaN/Infinity sense corrompre sinState/cosState', () => {
   const filter = new AdaptiveCircularLowPass();
@@ -326,4 +328,40 @@ test('10. sanitize.js: bloqueja Stored XSS i Reflected XSS (notes, paràmetres U
   assert.equal(safeHttpUrl('geo:41.5,2.1?q=41.5,2.1', { allowGeo: true }), 'geo:41.5,2.1?q=41.5,2.1');
   assert.equal(safeHttpUrl('javascript:alert(1)', { allowGeo: true }), '');
   assert.equal(safeHttpUrl('data:text/html,hi'), '');
+});
+
+test('11. parseStaffCsv: parseja altes i baixes massives (comes i punt i coma) i detecta files invàlides', () => {
+  const csv = [
+    'email;password;callsign;role;sector_id;is_active',
+    'agent01@diba.cat;Segura2026!;ag-mn-01;pvi;metro_nord;true',
+    'torre.mola@diba.cat;Torre2026!;T-MOLA;tower;METRO_NORD;si',
+    'agent.baixa@diba.cat;;AG-MS-04;pvi;METRO_SUD;baixa',
+    'correu-invalid;12345678;AG-ERR;pvi;METRO_NORD;true',
+    'rol.erroni@diba.cat;12345678;AG-ERR2;admin;METRO_NORD;true',
+    'pass.curta@diba.cat;1234;AG-ERR3;pvi;METRO_NORD;true'
+  ].join('\n');
+
+  const { rows, errors } = parseStaffCsv(csv);
+  assert.equal(rows.length, 3);
+  assert.equal(errors.length, 3);
+
+  assert.equal(rows[0].callsign, 'AG-MN-01');
+  assert.equal(rows[0].sector_id, 'METRO_NORD');
+  assert.equal(rows[0].is_active, true);
+
+  assert.equal(rows[1].role, 'tower');
+  assert.equal(rows[1].is_active, true);
+
+  assert.equal(rows[2].callsign, 'AG-MS-04');
+  assert.equal(rows[2].is_active, false);
+  assert.equal(rows[2].password, '');
+});
+
+test('12. Configuració pre-auditoria v3.3.0: versió unificada, portal ciutadà desactivat i codi base sense claus', () => {
+  assert.equal(APP_VERSION, '3.3.0');
+  assert.equal(FEATURE_FLAGS.citizenPortalEnabled, false);
+  assert.equal(FEATURE_FLAGS.staffAdminEdgeFunctionName, 'manage-staff-users');
+  // Sense env.js carregat a Node, el codi base no conté credencials hardcodejades
+  assert.equal(SUPABASE_CONFIG.url, '');
+  assert.equal(SUPABASE_CONFIG.anonKey, '');
 });

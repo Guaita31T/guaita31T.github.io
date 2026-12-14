@@ -1,0 +1,396 @@
+/**
+ * @fileoverview Supabase Edge Function (Deno) per a la gestió completa d'altes, baixes,
+ * restabliment de contrasenyes i importació massiva CSV d'usuaris operatius sense entrar
+ * a la consola de Supabase.
+ *
+ * Seguretat (RBAC estricte):
+ * - Exigeix JWT vàlid (`Authorization: Bearer <access_token>`).
+ * - Comprova a `public.profiles` que el sol·licitant té `role = 'coord'` i `is_active = true`.
+ * - Mai permet que un coordinador es desactivi a si mateix en una baixa massiva.
+ *
+ * Integració corporativa (Diputació / Entorns SSO):
+ * - Per a integració amb Microsoft Entra ID (Azure AD), Active Directory o Keycloak,
+ *   Supabase Auth admet proveïdors SAML 2.0 / OIDC natius; els comptes SSO es vinculen
+ *   directament a `public.profiles` mantenint la mateixa matriu RLS.
+ *
+ * Desplegament:
+ *   supabase functions deploy manage-staff-users
+ *
+ * @project Guaita31T
+ * @version 3.3.0
+ * @author Lluís Calsina Pipó - Guaita31T
+ * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
+ */
+
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+const CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS'
+};
+
+const VALID_STAFF_ROLES = new Set(['coord', 'pvi', 'tower', 'park_ranger']);
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_BULK_ROWS = 100;
+
+function jsonResponse(body: Record<string, unknown>, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      ...CORS_HEADERS,
+      'Content-Type': 'application/json; charset=utf-8'
+    }
+  });
+}
+
+function normalizeEmail(raw: unknown): string {
+  return typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+}
+
+function normalizeCallsign(raw: unknown): string {
+  return typeof raw === 'string' ? raw.trim().toUpperCase().slice(0, 32) : '';
+}
+
+function normalizeRole(raw: unknown): string {
+  const r = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  return VALID_STAFF_ROLES.has(r) ? r : '';
+}
+
+function normalizeSector(raw: unknown): string {
+  const s = typeof raw === 'string' ? raw.trim().toUpperCase().slice(0, 40) : '';
+  return s || 'METRO_NORD';
+}
+
+function generateTempPassword(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%';
+  const bytes = new Uint8Array(14);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: CORS_HEADERS });
+  }
+  if (req.method !== 'POST') {
+    return jsonResponse({ error: 'METHOD_NOT_ALLOWED', message: 'Només s’accepten peticions POST.' }, 405);
+  }
+
+  const supabaseUrl = Deno.env.get('SUPABASE_URL');
+  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (!supabaseUrl || !serviceRoleKey) {
+    return jsonResponse({ error: 'SERVER_MISCONFIGURED', message: 'Configuració del servidor incompleta.' }, 500);
+  }
+
+  const authHeader = req.headers.get('Authorization') || '';
+  const jwt = authHeader.replace(/^Bearer\s+/i, '').trim();
+  if (!jwt) {
+    return jsonResponse({ error: 'UNAUTHORIZED', message: 'Cal sessió autenticada de Coordinació.' }, 401);
+  }
+
+  const sbAdmin = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false }
+  });
+
+  // 1. Verificar identitat i rol 'coord' actiu del sol·licitant
+  const { data: userData, error: userErr } = await sbAdmin.auth.getUser(jwt);
+  if (userErr || !userData?.user) {
+    return jsonResponse({ error: 'UNAUTHORIZED', message: 'Sessió invàlida o caducada.' }, 401);
+  }
+  const callerId = userData.user.id;
+
+  const { data: callerProfile, error: profErr } = await sbAdmin
+    .from('profiles')
+    .select('id, role, is_active, callsign')
+    .eq('id', callerId)
+    .single();
+
+  if (profErr || !callerProfile || !callerProfile.is_active || callerProfile.role !== 'coord') {
+    return jsonResponse(
+      { error: 'FORBIDDEN', message: 'Només els comptes actius de Coordinació poden gestionar usuaris.' },
+      403
+    );
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    const parsed = await req.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return jsonResponse({ error: 'INVALID_JSON', message: 'Cos JSON invàlid.' }, 400);
+    }
+    body = parsed as Record<string, unknown>;
+  } catch {
+    return jsonResponse({ error: 'INVALID_JSON', message: 'No s’ha pogut llegir el cos JSON.' }, 400);
+  }
+
+  const action = String(body.action || '').trim();
+
+  // Helper per cercar usuari existent per correu dins auth.users
+  const listAllAuthUsersByEmail = async (): Promise<Map<string, string>> => {
+    const emailMap = new Map<string, string>();
+    let page = 1;
+    while (page <= 10) {
+      const { data, error } = await sbAdmin.auth.admin.listUsers({ page, perPage: 200 });
+      if (error || !data?.users?.length) break;
+      for (const u of data.users) {
+        if (u.email) emailMap.set(u.email.toLowerCase(), u.id);
+      }
+      if (data.users.length < 200) break;
+      page++;
+    }
+    return emailMap;
+  };
+
+  // =========================================================================
+  // ACCIÓ 1: Alta individual d'usuari (auth.users + public.profiles)
+  // =========================================================================
+  if (action === 'create_user') {
+    const email = normalizeEmail(body.email);
+    const callsign = normalizeCallsign(body.callsign);
+    const role = normalizeRole(body.role);
+    const sectorId = normalizeSector(body.sector_id);
+    const isActive = body.is_active !== false;
+    const rawPassword = typeof body.password === 'string' ? body.password.trim() : '';
+    const password = rawPassword || generateTempPassword();
+
+    if (!EMAIL_REGEX.test(email)) {
+      return jsonResponse({ error: 'INVALID_EMAIL', message: 'Adreça de correu electrònic invàlida.' }, 400);
+    }
+    if (!callsign) {
+      return jsonResponse({ error: 'INVALID_CALLSIGN', message: 'Cal especificar un indicatiu (ex. AG-MN-05).' }, 400);
+    }
+    if (!role) {
+      return jsonResponse({ error: 'INVALID_ROLE', message: 'Rol no vàlid (coord, pvi, tower o park_ranger).' }, 400);
+    }
+    if (password.length < 8) {
+      return jsonResponse({ error: 'WEAK_PASSWORD', message: 'La contrasenya ha de tenir com a mínim 8 caràcters.' }, 400);
+    }
+
+    const { data: createdAuth, error: createErr } = await sbAdmin.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: { callsign, role, sector_id: sectorId }
+    });
+
+    if (createErr || !createdAuth?.user) {
+      const msg = createErr?.message || 'No s’ha pogut crear l’usuari a Supabase Auth.';
+      return jsonResponse({ error: 'AUTH_CREATE_FAILED', message: msg }, 400);
+    }
+
+    const profileRow = {
+      id: createdAuth.user.id,
+      callsign,
+      role,
+      sector_id: sectorId,
+      default_tower_id: typeof body.default_tower_id === 'string' && body.default_tower_id.trim()
+        ? body.default_tower_id.trim()
+        : null,
+      is_active: isActive
+    };
+
+    const { data: savedProfile, error: upsertErr } = await sbAdmin
+      .from('profiles')
+      .upsert(profileRow, { onConflict: 'id' })
+      .select('id, callsign, role, sector_id, default_tower_id, is_active')
+      .single();
+
+    if (upsertErr) {
+      // Rollback net si falla el perfil per no deixar usuaris orfes
+      await sbAdmin.auth.admin.deleteUser(createdAuth.user.id).catch(() => {});
+      return jsonResponse({ error: 'PROFILE_UPSERT_FAILED', message: upsertErr.message }, 500);
+    }
+
+    return jsonResponse(
+      {
+        ok: true,
+        profile: { ...savedProfile, email },
+        generatedPassword: rawPassword ? null : password
+      },
+      201
+    );
+  }
+
+  // =========================================================================
+  // ACCIÓ 2: Importació massiva CSV (altes i actualitzacions/baixes de torn)
+  // =========================================================================
+  if (action === 'bulk_import') {
+    const users = Array.isArray(body.users) ? body.users : [];
+    if (!users.length) {
+      return jsonResponse({ error: 'EMPTY_BATCH', message: 'No s’han rebut files d’usuaris.' }, 400);
+    }
+    if (users.length > MAX_BULK_ROWS) {
+      return jsonResponse(
+        { error: 'BATCH_TOO_LARGE', message: `Màxim ${MAX_BULK_ROWS} usuaris per càrrega CSV.` },
+        400
+      );
+    }
+
+    const existingByEmail = await listAllAuthUsersByEmail();
+    let created = 0;
+    let updated = 0;
+    const errors: Array<{ row: number; email: string; error: string }> = [];
+    const processedProfiles: Record<string, unknown>[] = [];
+
+    for (let i = 0; i < users.length; i++) {
+      const item = users[i] as Record<string, unknown>;
+      const rowNum = i + 1;
+      const email = normalizeEmail(item.email);
+      const callsign = normalizeCallsign(item.callsign);
+      const role = normalizeRole(item.role);
+      const sectorId = normalizeSector(item.sector_id);
+      const isActive = item.is_active !== false;
+      const rawPassword = typeof item.password === 'string' ? item.password.trim() : '';
+
+      if (!EMAIL_REGEX.test(email)) {
+        errors.push({ row: rowNum, email, error: 'Correu invàlid' });
+        continue;
+      }
+      if (!callsign) {
+        errors.push({ row: rowNum, email, error: 'Indicatiu buit' });
+        continue;
+      }
+      if (!role) {
+        errors.push({ row: rowNum, email, error: 'Rol invàlid' });
+        continue;
+      }
+
+      const existingId = existingByEmail.get(email);
+      if (existingId) {
+        // Evitar que el coordinador es desactivi a si mateix via CSV
+        const safeActive = existingId === callerId ? true : isActive;
+        const { data: updProf, error: updErr } = await sbAdmin
+          .from('profiles')
+          .upsert(
+            {
+              id: existingId,
+              callsign,
+              role,
+              sector_id: sectorId,
+              is_active: safeActive
+            },
+            { onConflict: 'id' }
+          )
+          .select('id, callsign, role, sector_id, default_tower_id, is_active')
+          .single();
+
+        if (updErr) {
+          errors.push({ row: rowNum, email, error: updErr.message });
+          continue;
+        }
+        if (rawPassword.length >= 8) {
+          await sbAdmin.auth.admin.updateUserById(existingId, { password: rawPassword }).catch(() => {});
+        }
+        updated++;
+        processedProfiles.push({ ...updProf, email });
+      } else {
+        const password = rawPassword || generateTempPassword();
+        if (password.length < 8) {
+          errors.push({ row: rowNum, email, error: 'Contrasenya < 8 caràcters' });
+          continue;
+        }
+        const { data: createdAuth, error: cErr } = await sbAdmin.auth.admin.createUser({
+          email,
+          password,
+          email_confirm: true,
+          user_metadata: { callsign, role, sector_id: sectorId }
+        });
+        if (cErr || !createdAuth?.user) {
+          errors.push({ row: rowNum, email, error: cErr?.message || 'Error Auth' });
+          continue;
+        }
+        const { data: newProf, error: pErr } = await sbAdmin
+          .from('profiles')
+          .upsert(
+            {
+              id: createdAuth.user.id,
+              callsign,
+              role,
+              sector_id: sectorId,
+              is_active: isActive
+            },
+            { onConflict: 'id' }
+          )
+          .select('id, callsign, role, sector_id, default_tower_id, is_active')
+          .single();
+
+        if (pErr) {
+          await sbAdmin.auth.admin.deleteUser(createdAuth.user.id).catch(() => {});
+          errors.push({ row: rowNum, email, error: pErr.message });
+          continue;
+        }
+        existingByEmail.set(email, createdAuth.user.id);
+        created++;
+        processedProfiles.push({ ...newProf, email });
+      }
+    }
+
+    return jsonResponse({
+      ok: true,
+      created,
+      updated,
+      errors,
+      profiles: processedProfiles
+    });
+  }
+
+  // =========================================================================
+  // ACCIÓ 3: Baixa massiva per sector o canvi de torn (mai desactiva 'coord')
+  // =========================================================================
+  if (action === 'bulk_deactivate') {
+    const sectorFilter = typeof body.sector_id === 'string' ? body.sector_id.trim().toUpperCase() : 'ALL';
+    const targetRoles = Array.isArray(body.roles)
+      ? body.roles.map((r) => String(r).toLowerCase()).filter((r) => VALID_STAFF_ROLES.has(r) && r !== 'coord')
+      : ['pvi', 'tower', 'park_ranger'];
+
+    if (!targetRoles.length) {
+      return jsonResponse({ error: 'NO_TARGET_ROLES', message: 'Cap rol operatiu seleccionat per desactivar.' }, 400);
+    }
+
+    let query = sbAdmin
+      .from('profiles')
+      .update({ is_active: false })
+      .in('role', targetRoles)
+      .neq('id', callerId)
+      .eq('is_active', true);
+
+    if (sectorFilter && sectorFilter !== 'ALL') {
+      query = query.eq('sector_id', sectorFilter);
+    }
+
+    const { data: deactivated, error: deactErr } = await query.select('id, callsign');
+    if (deactErr) {
+      return jsonResponse({ error: 'DEACTIVATE_FAILED', message: deactErr.message }, 500);
+    }
+
+    return jsonResponse({
+      ok: true,
+      deactivatedCount: deactivated?.length || 0,
+      deactivatedIds: (deactivated || []).map((r) => r.id)
+    });
+  }
+
+  // =========================================================================
+  // ACCIÓ 4: Restabliment de contrasenya d'un agent des de Coordinació
+  // =========================================================================
+  if (action === 'reset_password') {
+    const targetUserId = typeof body.user_id === 'string' ? body.user_id.trim() : '';
+    const newPassword = typeof body.password === 'string' ? body.password.trim() : '';
+    if (!targetUserId || newPassword.length < 8) {
+      return jsonResponse(
+        { error: 'INVALID_PARAMS', message: 'Cal un identificador d’usuari i una contrasenya de mínim 8 caràcters.' },
+        400
+      );
+    }
+    const { error: resetErr } = await sbAdmin.auth.admin.updateUserById(targetUserId, {
+      password: newPassword
+    });
+    if (resetErr) {
+      return jsonResponse({ error: 'RESET_FAILED', message: resetErr.message }, 400);
+    }
+    return jsonResponse({ ok: true, user_id: targetUserId });
+  }
+
+  return jsonResponse({ error: 'UNKNOWN_ACTION', message: `Acció no suportada: ${action}` }, 400);
+});

@@ -3,7 +3,7 @@
  * i diàleg institucional "Quant a Guaita31T" amb avís d'autoria, versió i estat del sistema.
  * @project Guaita31T
  * @module services/pwa-install
- * @version 3.2.11
+ * @version 3.3.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -13,7 +13,8 @@ import { showToast } from '../app.js';
 import { syncService } from './sync-service.js';
 import { state } from '../core/state.js';
 
-export const APP_VERSION = '3.2.11';
+import { APP_VERSION } from '../config/supabase-config.js';
+export { APP_VERSION };
 
 let deferredPrompt = null;
 let initialized = false;

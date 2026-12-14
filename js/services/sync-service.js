@@ -5,7 +5,7 @@
  * - Suporta catàleg dinàmic de torres (`fixed_points`), fusió d'incidents i gestió de personal (`profiles`).
  * @project Guaita31T
  * @module services/sync-service
- * @version 3.2.11
+ * @version 3.3.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -193,6 +193,84 @@ class SimulatorAdapter {
     await offlineStorage.saveProfile(updated);
     notifyState('profiles_updated');
     return updated;
+  }
+
+  async createStaffUser(payload) {
+    const email = String(payload.email || '').trim().toLowerCase();
+    const callsign = String(payload.callsign || '').trim().toUpperCase();
+    if (!email || !callsign) throw new Error('Cal indicar correu i indicatiu.');
+    if (state.profiles.some((p) => p.email && p.email.toLowerCase() === email)) {
+      throw new Error(`Ja existeix un compte amb el correu ${email}.`);
+    }
+    const created = {
+      id: generateUuid(),
+      email,
+      callsign,
+      role: payload.role || 'pvi',
+      sector_id: payload.sector_id || 'METRO_NORD',
+      default_tower_id: payload.default_tower_id || null,
+      is_active: payload.is_active !== false,
+      created_at: new Date().toISOString()
+    };
+    state.profiles.push(created);
+    state.profiles.sort((a, b) => a.callsign.localeCompare(b.callsign));
+    await offlineStorage.saveProfile(created);
+    notifyState('profiles_updated');
+    return { profile: created, generatedPassword: payload.password ? null : 'Simulador-2026!' };
+  }
+
+  async bulkImportStaffUsers(rows = []) {
+    let created = 0;
+    let updated = 0;
+    const errors = [];
+    for (const r of rows) {
+      const email = String(r.email || '').trim().toLowerCase();
+      const idx = state.profiles.findIndex(
+        (p) => (p.email && p.email.toLowerCase() === email) || p.callsign === r.callsign
+      );
+      if (idx >= 0) {
+        state.profiles[idx] = {
+          ...state.profiles[idx],
+          email,
+          callsign: r.callsign,
+          role: r.role || state.profiles[idx].role,
+          sector_id: r.sector_id || state.profiles[idx].sector_id,
+          is_active: r.is_active !== false
+        };
+        await offlineStorage.saveProfile(state.profiles[idx]);
+        updated++;
+      } else {
+        const rec = {
+          id: generateUuid(),
+          email,
+          callsign: r.callsign,
+          role: r.role || 'pvi',
+          sector_id: r.sector_id || 'METRO_NORD',
+          default_tower_id: null,
+          is_active: r.is_active !== false
+        };
+        state.profiles.push(rec);
+        await offlineStorage.saveProfile(rec);
+        created++;
+      }
+    }
+    state.profiles.sort((a, b) => a.callsign.localeCompare(b.callsign));
+    notifyState('profiles_updated');
+    return { created, updated, errors };
+  }
+
+  async bulkDeactivateStaff({ sectorId = 'ALL', roles = ['pvi', 'tower', 'park_ranger'] } = {}) {
+    const roleSet = new Set(roles.filter((r) => r !== 'coord'));
+    let deactivatedCount = 0;
+    for (const p of state.profiles) {
+      if (!p.is_active || !roleSet.has(p.role)) continue;
+      if (sectorId !== 'ALL' && p.sector_id !== sectorId) continue;
+      p.is_active = false;
+      await offlineStorage.saveProfile(p);
+      deactivatedCount++;
+    }
+    notifyState('profiles_updated');
+    return { deactivatedCount };
   }
 
   async applyIncidentLocal(incident, shouldBroadcast = true) {
@@ -631,6 +709,70 @@ class SupabaseAdapter {
     this.profileCallsignCache.set(data.id, data.callsign);
     notifyState('profiles_updated');
     return data;
+  }
+
+  async invokeStaffAdmin(body) {
+    const sb = getSupabaseClient();
+    if (!navigator.onLine) {
+      throw new Error('Cal connexió a Internet per gestionar comptes a Supabase.');
+    }
+    if (!sb || !authService.isCoordinator()) {
+      throw new Error('Només Coordinació pot gestionar altes i baixes d’usuaris.');
+    }
+    const fnName = FEATURE_FLAGS.staffAdminEdgeFunctionName || 'manage-staff-users';
+    const { data, error } = await sb.functions.invoke(fnName, { body });
+    if (error || data?.error) {
+      const msg = data?.message || error?.message || data?.error || 'Error invocant la funció de personal.';
+      if (/404|not found|failed to send a request/i.test(msg)) {
+        throw new Error(
+          `L’Edge Function "${fnName}" encara no està desplegada a Supabase. Desplega supabase/functions/manage-staff-users/index.ts.`
+        );
+      }
+      throw new Error(msg);
+    }
+    return data;
+  }
+
+  async createStaffUser(payload) {
+    const res = await this.invokeStaffAdmin({
+      action: 'create_user',
+      email: payload.email,
+      password: payload.password,
+      callsign: payload.callsign,
+      role: payload.role,
+      sector_id: payload.sector_id,
+      default_tower_id: payload.default_tower_id || null,
+      is_active: payload.is_active !== false
+    });
+    if (res?.profile) {
+      const idx = state.profiles.findIndex((p) => p.id === res.profile.id);
+      if (idx >= 0) state.profiles[idx] = res.profile;
+      else state.profiles.push(res.profile);
+      state.profiles.sort((a, b) => a.callsign.localeCompare(b.callsign));
+      await offlineStorage.saveProfile(res.profile);
+      this.profileCallsignCache.set(res.profile.id, res.profile.callsign);
+      notifyState('profiles_updated');
+    }
+    return res;
+  }
+
+  async bulkImportStaffUsers(rows = []) {
+    const res = await this.invokeStaffAdmin({
+      action: 'bulk_import',
+      users: rows
+    });
+    await this.loadProfiles();
+    return res;
+  }
+
+  async bulkDeactivateStaff({ sectorId = 'ALL', roles = ['pvi', 'tower', 'park_ranger'] } = {}) {
+    const res = await this.invokeStaffAdmin({
+      action: 'bulk_deactivate',
+      sector_id: sectorId,
+      roles
+    });
+    await this.loadProfiles();
+    return res;
   }
 
   async bootstrap() {
@@ -1272,6 +1414,67 @@ class DemoSandboxAdapter {
     state.profiles[idx] = updated;
     notifyState('profiles_updated');
     return updated;
+  }
+
+  async createStaffUser(payload) {
+    const email = String(payload.email || '').trim().toLowerCase();
+    const callsign = String(payload.callsign || '').trim().toUpperCase();
+    if (!email || !callsign) throw new Error('Cal indicar correu i indicatiu.');
+    const created = {
+      id: `demo-user-${generateUuid().slice(0, 8)}`,
+      email,
+      callsign,
+      role: payload.role || 'pvi',
+      sector_id: payload.sector_id || 'METRO_NORD',
+      default_tower_id: null,
+      is_active: payload.is_active !== false
+    };
+    state.profiles.push(created);
+    state.profiles.sort((a, b) => a.callsign.localeCompare(b.callsign));
+    notifyState('profiles_updated');
+    return { profile: created, generatedPassword: payload.password ? null : 'DemoPVI-2026!' };
+  }
+
+  async bulkImportStaffUsers(rows = []) {
+    let created = 0;
+    let updated = 0;
+    for (const r of rows) {
+      const email = String(r.email || '').trim().toLowerCase();
+      const idx = state.profiles.findIndex(
+        (p) => (p.email && p.email.toLowerCase() === email) || p.callsign === r.callsign
+      );
+      if (idx >= 0) {
+        state.profiles[idx] = { ...state.profiles[idx], ...r, email };
+        updated++;
+      } else {
+        state.profiles.push({
+          id: `demo-user-${generateUuid().slice(0, 8)}`,
+          email,
+          callsign: r.callsign,
+          role: r.role || 'pvi',
+          sector_id: r.sector_id || 'METRO_NORD',
+          default_tower_id: null,
+          is_active: r.is_active !== false
+        });
+        created++;
+      }
+    }
+    state.profiles.sort((a, b) => a.callsign.localeCompare(b.callsign));
+    notifyState('profiles_updated');
+    return { created, updated, errors: [] };
+  }
+
+  async bulkDeactivateStaff({ sectorId = 'ALL', roles = ['pvi', 'tower', 'park_ranger'] } = {}) {
+    const roleSet = new Set(roles.filter((r) => r !== 'coord'));
+    let deactivatedCount = 0;
+    for (const p of state.profiles) {
+      if (!p.is_active || !roleSet.has(p.role)) continue;
+      if (sectorId !== 'ALL' && p.sector_id !== sectorId) continue;
+      p.is_active = false;
+      deactivatedCount++;
+    }
+    notifyState('profiles_updated');
+    return { deactivatedCount };
   }
 
   async applyIncidentLocal(incident) {

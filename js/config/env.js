@@ -1,0 +1,21 @@
+/**
+ * @fileoverview Configuració d'entorn activa per al desplegament de Guaita31T.
+ * Separada del codi font base (`js/config/supabase-config.js`) per facilitar auditories
+ * i canvis d'entorn (Desenvolupament / Pilot DIBA / Producció) sense tocar la lògica.
+ * Conté exclusivament la URL i la clau pública publishable (protegida per RLS a Supabase).
+ * @project Guaita31T
+ * @module config/env
+ * @version 3.3.0
+ */
+
+globalThis.__GUAITA31T_ENV__ = {
+  supabaseUrl: 'https://ztqkgkmemfmnvjflraao.supabase.co',
+  supabaseAnonKey: 'sb_publishable_S3eMO8TSdCOOP3hI3b127w_oeJMGGH2',
+  photoBucket: 'sightings-photos',
+  signedUrlTtlSeconds: 3600,
+  featureFlags: {
+    citizenPortalEnabled: false,
+    citizenEdgeFunctionName: '',
+    staffAdminEdgeFunctionName: 'manage-staff-users'
+  }
+};

@@ -2,7 +2,7 @@
 -- Guaita31T — Capa oficial de Municipis de Catalunya en PostGIS (EPSG:25831)
 -- Script incremental i 100% re-executable a Supabase -> SQL Editor.
 -- @project Guaita31T
--- @version 3.2.10
+-- @version 3.3.0
 -- @author Lluís Calsina Pipó - Guaita31T
 -- @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
 -- @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).

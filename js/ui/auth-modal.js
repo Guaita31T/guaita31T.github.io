@@ -3,13 +3,14 @@
  * amb validació estricta del perfil assignat a cada usuari individual.
  * @project Guaita31T
  * @module ui/auth-modal
- * @version 2.4.0
+ * @version 3.3.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
 import { authService } from '../services/auth-service.js';
+import { FEATURE_FLAGS } from '../config/supabase-config.js';
 import { syncService } from '../services/sync-service.js';
 import { showToast } from '../app.js';
 import { escapeHtml } from '../utils/sanitize.js';
@@ -84,7 +85,7 @@ export function openAuthModal(portal = 'agent') {
         syncService.disconnectRealtime?.();
         await authService.signOut();
         modal.classList.add('hidden');
-        showToast('Sessió tancada. Mode ciutadà actiu.');
+        showToast(FEATURE_FLAGS.citizenPortalEnabled ? 'Sessió tancada. Mode ciutadà actiu.' : 'Sessió tancada.');
       };
     }
 
