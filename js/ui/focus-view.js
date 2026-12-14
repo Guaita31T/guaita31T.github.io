@@ -14,6 +14,7 @@ import { latLonToUtm31T, utmDistanceAndBearing, formatUtm31T } from '../core/geo
 import { startGpsWatch } from '../hardware/geo-sensor.js';
 import { ICGC_LIMITS_WMS_URL, ICGC_LIMITS_WMS_LAYERS, CATASTRO_WMS_URL } from '../map/map-engine.js';
 import { openQrModal } from '../utils/qr-svg.js';
+import { escapeHtml } from '../utils/sanitize.js';
 import { showToast } from '../app.js';
 
 let focusMap = null;
@@ -97,26 +98,26 @@ export function renderFocusView(focusData) {
       <div class="focus-bar">
         <div class="focus-bar-info">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <strong style="font-size:1rem;">${code}</strong>
+            <strong style="font-size:1rem;">${escapeHtml(code)}</strong>
             <span class="pill ${isPrelim ? 'pill-warn' : 'pill-official'}">${isPrelim ? 'Preliminar' : 'Focus Oficial'}</span>
-            ${muni ? `<span style="font-size:0.82rem;color:var(--forest-green);font-weight:700;">${muni}</span>` : ''}
+            ${muni ? `<span style="font-size:0.82rem;color:var(--forest-green);font-weight:700;">${escapeHtml(muni)}</span>` : ''}
           </div>
           <div class="focus-utm-line">
-            ETRS89 <strong>${utmText}</strong>${radiusM > 0 ? ` · Incertesa ±${Math.round(radiusM)} m` : ''} · WGS84 ${lat.toFixed(5)}, ${lon.toFixed(5)}
+            ETRS89 <strong>${escapeHtml(utmText)}</strong>${radiusM > 0 ? ` · Incertesa ±${Math.round(radiusM)} m` : ''} · WGS84 ${lat.toFixed(5)}, ${lon.toFixed(5)}
           </div>
           <div id="focus-gps-dist" class="focus-gps-dist hidden"></div>
         </div>
         <div class="focus-bar-actions">
           <button id="focus-btn-gps" type="button" class="btn btn-forest btn-sm">La meva posició (GPS)</button>
-          <a href="${gMapsDir}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">Ruta Google Maps</a>
+          <a href="${escapeHtml(gMapsDir)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">Ruta Google Maps</a>
           ${
             mobile
-              ? `<a href="${geoUri}" class="btn btn-amber btn-sm" title="Obrir punt a OsmAnd, OruxMaps o app GPS del mòbil">App GPS (OsmAnd)</a>`
+              ? `<a href="${escapeHtml(geoUri)}" class="btn btn-amber btn-sm" title="Obrir punt a OsmAnd, OruxMaps o app GPS del mòbil">App GPS (OsmAnd)</a>`
               : ''
           }
           <button id="focus-btn-gpx" type="button" class="btn btn-amber btn-sm" title="Descarregar punt GPX per a OsmAnd, QGIS o Garmin">Descarregar GPX</button>
           <button id="focus-btn-qr" type="button" class="btn btn-secondary btn-sm" title="Escanejar amb un telèfon mòbil">Codi QR</button>
-          <a href="${vissirUrl}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">VISSIR ICGC</a>
+          <a href="${escapeHtml(vissirUrl)}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">VISSIR ICGC</a>
           <button id="focus-btn-copy" type="button" class="btn btn-secondary btn-sm">Copiar UTM</button>
         </div>
       </div>
@@ -201,7 +202,7 @@ export function renderFocusView(focusData) {
   L.marker([lat, lon], { icon: pinIcon })
     .addTo(focusMap)
     .bindPopup(
-      `<strong>${code}</strong>${muni ? ` · ${muni}` : ''}<br><strong>${utmText}</strong>${radiusM > 0 ? `<br>Incertesa 95%: ±${Math.round(radiusM)} m` : ''}`
+      `<strong>${escapeHtml(code)}</strong>${muni ? ` · ${escapeHtml(muni)}` : ''}<br><strong>${escapeHtml(utmText)}</strong>${radiusM > 0 ? `<br>Incertesa 95%: ±${Math.round(radiusM)} m` : ''}`
     )
     .openPopup();
 
@@ -264,7 +265,7 @@ export function renderFocusView(focusData) {
         fillColor: '#2563EB',
         fillOpacity: 1
       })
-        .bindPopup(`<strong>La teva posició</strong><br>${formatUtm31T(fix.utmX, fix.utmY)}`)
+        .bindPopup(`<strong>La teva posició</strong><br>${escapeHtml(formatUtm31T(fix.utmX, fix.utmY))}`)
         .addTo(focusMap);
 
       responderLine = L.polyline(

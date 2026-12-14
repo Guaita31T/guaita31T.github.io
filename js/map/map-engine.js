@@ -22,6 +22,7 @@ import {
 import { formatValidationStatus } from '../core/labels.js';
 import { getActiveTowers } from '../core/state.js';
 import { renderOfflineRadar } from './offline-radar.js';
+import { escapeHtml } from '../utils/sanitize.js';
 
 const RAY_LENGTH_M = 28000;
 
@@ -332,7 +333,7 @@ export class MapEngine {
         fillOpacity: 1
       })
         .bindPopup(
-          `<strong>${t.name}</strong> (${t.code})<br>${t.sectorName} · ${t.comarca}<br>${formatUtm31T(t.utm_x, t.utm_y)} · ${t.elevation_m} m`
+          `<strong>${escapeHtml(t.name)}</strong> (${escapeHtml(t.code)})<br>${escapeHtml(t.sectorName)} · ${escapeHtml(t.comarca)}<br>${escapeHtml(formatUtm31T(t.utm_x, t.utm_y))} · ${escapeHtml(t.elevation_m)} m`
         )
         .addTo(this.towersLayer);
     }
@@ -408,10 +409,10 @@ export class MapEngine {
         fillOpacity: 1
       })
         .bindPopup(
-          `<strong>${s.observer_callsign}</strong> (${profile.label})<br>
+          `<strong>${escapeHtml(s.observer_callsign)}</strong> (${escapeHtml(profile.label)})<br>
            Rumb UTM: <strong>${s.azimuth_grid_deg.toFixed(1)}°</strong> (±${sigma}°)<br>
-           Estat: ${formatValidationStatus(s.validation_status)}${s.is_outlier ? ' · <b>OUTLIER</b>' : ''}<br>
-           Origen: ${formatUtm31T(s.origin_utm_x, s.origin_utm_y)}`
+           Estat: ${escapeHtml(formatValidationStatus(s.validation_status))}${s.is_outlier ? ' · <b>OUTLIER</b>' : ''}<br>
+           Origen: ${escapeHtml(formatUtm31T(s.origin_utm_x, s.origin_utm_y))}`
         )
         .addTo(this.incidentLayer);
 
@@ -453,9 +454,9 @@ export class MapEngine {
       })
         .bindPopup(
           `<strong>${isPrelim ? 'TRIANGULACIÓ PRELIMINAR (NO CONFIRMADA)' : 'TRIANGULACIÓ OFICIAL'}</strong><br>
-           ${incident.title}<br>
-           <strong>${formatUtm31T(tri.utmX, tri.utmY)}</strong><br>
-           Incertesa 95%: ${uncTxt} · Angle tall: ${cutTxt}`
+           ${escapeHtml(incident.title)}<br>
+           <strong>${escapeHtml(formatUtm31T(tri.utmX, tri.utmY))}</strong><br>
+           Incertesa 95%: ${escapeHtml(uncTxt)} · Angle tall: ${escapeHtml(cutTxt)}`
         )
         .addTo(this.incidentLayer);
 

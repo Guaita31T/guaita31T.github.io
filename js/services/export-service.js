@@ -18,6 +18,7 @@ import {
   buildErrorEllipsePolygon
 } from '../core/geo-math.js';
 import { formatIncidentStatus, formatValidationStatus } from '../core/labels.js';
+import { escapeHtml } from '../utils/sanitize.js';
 
 function escapeXml(str = '') {
   return String(str)
@@ -422,19 +423,19 @@ export function openPrintableReport(incident, sightings, municipalityInfo = null
     .map(
       (s) => `
       <tr>
-        <td>${s.observer_callsign}</td>
-        <td>${s.observer_role}</td>
-        <td>${formatValidationStatus(s.validation_status)}${s.is_outlier ? ' (OUTLIER)' : ''}</td>
-        <td>${formatUtm31T(s.origin_utm_x, s.origin_utm_y)}</td>
-        <td>${s.azimuth_grid_deg.toFixed(1)}°</td>
-        <td>${s.angular_residual_deg != null ? `${s.angular_residual_deg}°` : '—'}</td>
-        <td>${new Date(s.captured_at).toLocaleTimeString('ca-ES')}</td>
+        <td>${escapeHtml(s.observer_callsign)}</td>
+        <td>${escapeHtml(s.observer_role)}</td>
+        <td>${escapeHtml(formatValidationStatus(s.validation_status))}${s.is_outlier ? ' (OUTLIER)' : ''}</td>
+        <td>${escapeHtml(formatUtm31T(s.origin_utm_x, s.origin_utm_y))}</td>
+        <td>${Number.isFinite(s.azimuth_grid_deg) ? `${s.azimuth_grid_deg.toFixed(1)}°` : '—'}</td>
+        <td>${s.angular_residual_deg != null ? `${escapeHtml(s.angular_residual_deg)}°` : '—'}</td>
+        <td>${escapeHtml(new Date(s.captured_at).toLocaleTimeString('ca-ES'))}</td>
       </tr>`
     )
     .join('');
 
   win.document.write(`<!DOCTYPE html>
-  <html lang="ca"><head><meta charset="utf-8"><title>Informe ${incident.code} — Guaita31T</title>
+  <html lang="ca"><head><meta charset="utf-8"><title>Informe ${escapeHtml(incident.code)} — Guaita31T</title>
   <style>
     body { font-family: system-ui, sans-serif; color: #0F172A; margin: 24px; }
     h1 { color: #C8102E; border-bottom: 2px solid #C8102E; padding-bottom: 8px; }
@@ -444,18 +445,18 @@ export function openPrintableReport(incident, sightings, municipalityInfo = null
     th { background: #1B4332; color: #FFF; }
     .footer { margin-top: 24px; font-size: 11px; color: #475569; border-top: 1px solid #CBD5E1; padding-top: 8px; }
   </style></head><body>
-    <h1>Guaita31T · Fitxa d'Incident ${incident.code}</h1>
+    <h1>Guaita31T · Fitxa d'Incident ${escapeHtml(incident.code)}</h1>
     <div class="meta">
-      <div><strong>Títol:</strong> ${incident.title}</div>
-      <div><strong>Estat:</strong> ${formatIncidentStatus(incident.status)}</div>
-      <div><strong>Sector / Comarca:</strong> ${incident.sectorId} · ${incident.comarca}</div>
-      <div><strong>Terme municipal estimat:</strong> ${municipalityInfo?.municipality || '—'}</div>
-      <div><strong>Unitat assignada:</strong> ${incident.assigned_unit || 'Pendent'}</div>
-      <div><strong>ETRS89 UTM 31T:</strong> ${formatUtm31T(incident.calc_utm_x, incident.calc_utm_y)}</div>
-      <div><strong>Incertesa (95%) / Tall:</strong> ${tri.converged ? `±${incident.uncertainty_radius_m} m · ${incident.max_cut_angle_deg.toFixed(1)}°` : 'Sense intersecció'}</div>
+      <div><strong>Títol:</strong> ${escapeHtml(incident.title)}</div>
+      <div><strong>Estat:</strong> ${escapeHtml(formatIncidentStatus(incident.status))}</div>
+      <div><strong>Sector / Comarca:</strong> ${escapeHtml(incident.sectorId)} · ${escapeHtml(incident.comarca)}</div>
+      <div><strong>Terme municipal estimat:</strong> ${escapeHtml(municipalityInfo?.municipality || '—')}</div>
+      <div><strong>Unitat assignada:</strong> ${escapeHtml(incident.assigned_unit || 'Pendent')}</div>
+      <div><strong>ETRS89 UTM 31T:</strong> ${escapeHtml(formatUtm31T(incident.calc_utm_x, incident.calc_utm_y))}</div>
+      <div><strong>Incertesa (95%) / Tall:</strong> ${tri.converged ? `±${escapeHtml(incident.uncertainty_radius_m)} m · ${Number.isFinite(incident.max_cut_angle_deg) ? incident.max_cut_angle_deg.toFixed(1) : '—'}°` : 'Sense intersecció'}</div>
     </div>
-    <p><strong>Observacions:</strong> ${incident.notes || 'Sense observacions.'}</p>
-    ${tri.converged ? `<p><strong>Enllaços:</strong> <a href="${links.icgcFocusMap}">Topogràfic ICGC (punt exacte)</a> · <a href="${links.googleMapsDir}">Ruta Google Maps</a></p>` : ''}
+    <p><strong>Observacions:</strong> ${escapeHtml(incident.notes || 'Sense observacions.')}</p>
+    ${tri.converged ? `<p><strong>Enllaços:</strong> <a href="${escapeHtml(links.icgcFocusMap)}">Topogràfic ICGC (punt exacte)</a> · <a href="${escapeHtml(links.googleMapsDir)}">Ruta Google Maps</a></p>` : ''}
     <table>
       <thead><tr><th>Indicatiu</th><th>Rol</th><th>Estat</th><th>Origen UTM 31T</th><th>Rumb UTM</th><th>Residu</th><th>Hora</th></tr></thead>
       <tbody>${rowsHtml}</tbody>

@@ -55,6 +55,7 @@ import {
   closeDemoTour
 } from './demo-tour.js';
 import { openQrModal } from '../utils/qr-svg.js';
+import { escapeHtml, safeImageSrc } from '../utils/sanitize.js';
 import { loadDibaDemoScenarios, injectLiveProfessionalConfirmation } from '../services/simulator.js';
 import {
   buildEmergencyDispatchMessage,
@@ -113,10 +114,10 @@ function formatAuditEntry(entry) {
   return `
     <div class="audit-row">
       <div class="audit-row-head">
-        <strong>${entry.actor_callsign || 'Sistema'}</strong>
-        <span>${time}</span>
+        <strong>${escapeHtml(entry.actor_callsign || 'Sistema')}</strong>
+        <span>${escapeHtml(time)}</span>
       </div>
-      <div class="audit-row-desc">${summary}</div>
+      <div class="audit-row-desc">${escapeHtml(summary)}</div>
     </div>`;
 }
 
@@ -151,10 +152,10 @@ function openEmergencyDispatchModal(inc, sightings, municipalityInfo) {
         Inclou coordenades oficials <strong>ETRS89 UTM 31T</strong> (ràdio RESCAT), ruta per carretera (Google Maps) i pistes forestals (ICGC Vissir).
       </p>
 
-      <textarea id="dispatch-msg" rows="9" style="width:100%;font-family:ui-monospace,monospace;font-size:0.8rem;line-height:1.4;">${msg}</textarea>
+      <textarea id="dispatch-msg" rows="9" style="width:100%;font-family:ui-monospace,monospace;font-size:0.8rem;line-height:1.4;">${escapeHtml(msg)}</textarea>
 
       <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(150px, 1fr));gap:8px;">
-        <a id="dispatch-wa" href="${waUrl}" target="_blank" rel="noopener" class="btn btn-forest">Enviar per WhatsApp</a>
+        <a id="dispatch-wa" href="${escapeHtml(waUrl)}" target="_blank" rel="noopener" class="btn btn-forest">Enviar per WhatsApp</a>
         ${canWebShare ? '<button id="dispatch-share" type="button" class="btn btn-primary">Compartir (Apps)</button>' : ''}
         <button id="dispatch-copy" type="button" class="btn btn-secondary">Copiar missatge</button>
         <button id="dispatch-gpx" type="button" class="btn btn-amber">Descarregar GPX (OsmAnd)</button>
@@ -162,8 +163,8 @@ function openEmergencyDispatchModal(inc, sightings, municipalityInfo) {
       </div>
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:10px;">
-        <a href="${links.googleMapsDir}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" style="flex:1;">Obrir ruta Google Maps</a>
-        <a href="${links.icgcFocusMap}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" style="flex:1;">Obrir topogràfic ICGC (punt exacte)</a>
+        <a href="${escapeHtml(links.googleMapsDir)}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" style="flex:1;">Obrir ruta Google Maps</a>
+        <a href="${escapeHtml(links.icgcFocusMap)}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" style="flex:1;">Obrir topogràfic ICGC (punt exacte)</a>
       </div>
     </div>
   `;
@@ -503,13 +504,13 @@ export function renderCoordView() {
           const badgeText = tri.isPreliminary ? 'Preliminar' : tri.mode === 'official' ? 'Oficial' : 'Pendent';
           const itemClass = tri.isPreliminary ? 'preliminary' : tri.mode === 'official' ? 'official' : '';
           return `
-            <div class="incident-item ${itemClass} ${inc.id === state.selectedIncidentId ? 'selected' : ''}" data-inc-id="${inc.id}">
+            <div class="incident-item ${itemClass} ${inc.id === state.selectedIncidentId ? 'selected' : ''}" data-inc-id="${escapeHtml(inc.id)}">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-                <strong>${inc.code}</strong>
+                <strong>${escapeHtml(inc.code)}</strong>
                 <span class="pill ${badgeClass}">${badgeText}</span>
               </div>
-              <div style="font-weight:700;font-size:0.86rem;">${inc.title}</div>
-              <div style="font-size:0.75rem;color:var(--text-muted);">${inc.comarca} · Estat: ${formatIncidentStatus(inc.status)}</div>
+              <div style="font-weight:700;font-size:0.86rem;">${escapeHtml(inc.title)}</div>
+              <div style="font-size:0.75rem;color:var(--text-muted);">${escapeHtml(inc.comarca)} · Estat: ${escapeHtml(formatIncidentStatus(inc.status))}</div>
             </div>`;
         })
         .join('')
@@ -554,9 +555,9 @@ export function renderCoordView() {
                 : '';
           const matchHtml = match
             ? `<div class="match-box">
-                 <span>Coincideix amb <strong>${match.incidentCode}</strong> · ${matchSummary}</span>
-                 <button class="btn btn-forest btn-sm" data-assign-target="${match.incidentId}" data-sight-id="${s.id}">
-                   Agrupar a ${match.incidentCode}
+                 <span>Coincideix amb <strong>${escapeHtml(match.incidentCode)}</strong> · ${escapeHtml(matchSummary)}</span>
+                 <button class="btn btn-forest btn-sm" data-assign-target="${escapeHtml(match.incidentId)}" data-sight-id="${escapeHtml(s.id)}">
+                   Agrupar a ${escapeHtml(match.incidentCode)}
                  </button>
                </div>`
             : '';
@@ -564,19 +565,19 @@ export function renderCoordView() {
           return `
           <div class="sighting-card pending">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
-              <strong>${s.observer_callsign}</strong>
-              <span style="font-weight:800;">${s.azimuth_grid_deg.toFixed(1)}° UTM</span>
+              <strong>${escapeHtml(s.observer_callsign)}</strong>
+              <span style="font-weight:800;">${Number.isFinite(s.azimuth_grid_deg) ? `${s.azimuth_grid_deg.toFixed(1)}° UTM` : '—'}</span>
             </div>
-            <div style="font-size:0.74rem;color:var(--text-muted);">${s.smoke_cant?.alineacions || 'Sense observacions'}</div>
+            <div style="font-size:0.74rem;color:var(--text-muted);">${escapeHtml(s.smoke_cant?.alineacions || 'Sense observacions')}</div>
             ${matchHtml}
             <div style="display:flex;gap:5px;flex-wrap:wrap;">
-              <button class="btn btn-forest btn-sm" style="flex:1;" data-assign-sight="${s.id}" ${!state.selectedIncidentId ? 'disabled' : ''}>
+              <button class="btn btn-forest btn-sm" style="flex:1;" data-assign-sight="${escapeHtml(s.id)}" ${!state.selectedIncidentId ? 'disabled' : ''}>
                 Agrupar a l'actiu
               </button>
-              <button class="btn btn-primary btn-sm" data-new-inc-from-sight="${s.id}" title="Crear un nou incident a partir d'aquesta visual">
+              <button class="btn btn-primary btn-sm" data-new-inc-from-sight="${escapeHtml(s.id)}" title="Crear un nou incident a partir d'aquesta visual">
                 + Nou
               </button>
-              <button class="btn btn-danger-outline btn-sm" data-discard-unassigned="${s.id}" title="Descartar aquesta visual">
+              <button class="btn btn-danger-outline btn-sm" data-discard-unassigned="${escapeHtml(s.id)}" title="Descartar aquesta visual">
                 Descartar
               </button>
             </div>
@@ -714,7 +715,7 @@ function renderDetailPanel(inc, sightings) {
          ${radioSuggest.towers
            .map(
              (t) => `<div class="radio-suggest-item">
-               <strong>${t.code}</strong> (${t.name}) · Rumb <strong>${t.bearingDeg}° UTM</strong> · ${t.distanceKm} km · tall ~${t.bestCutAngleDeg}°
+               <strong>${escapeHtml(t.code)}</strong> (${escapeHtml(t.name)}) · Rumb <strong>${escapeHtml(t.bearingDeg)}° UTM</strong> · ${escapeHtml(t.distanceKm)} km · tall ~${escapeHtml(t.bestCutAngleDeg)}°
              </div>`
            )
            .join('')}
@@ -768,10 +769,10 @@ function renderDetailPanel(inc, sightings) {
               ? `${s.angular_residual_deg}°`
               : '—';
           return `<tr>
-            <td><strong>${s.observer_callsign}</strong></td>
-            <td>${distTxt}</td>
-            <td>${obsAzTxt} / ${realAzTxt}</td>
-            <td>${resTxt}</td>
+            <td><strong>${escapeHtml(s.observer_callsign)}</strong></td>
+            <td>${escapeHtml(distTxt)}</td>
+            <td>${escapeHtml(obsAzTxt)} / ${escapeHtml(realAzTxt)}</td>
+            <td>${escapeHtml(resTxt)}</td>
           </tr>`;
         })
         .join('')
@@ -781,25 +782,25 @@ function renderDetailPanel(inc, sightings) {
     ${alertsHtml}
     <div class="card" id="coord-detail-main-card">
       <div class="card-title">
-        <span>${inc.code}</span>
+        <span>${escapeHtml(inc.code)}</span>
         <span class="pill ${tri.converged ? (tri.isPreliminary ? 'pill-warn' : 'pill-official') : 'pill-danger'}">${tri.converged ? (tri.isPreliminary ? 'Preliminar' : 'Oficial') : 'Pendent'}</span>
       </div>
-      <div style="font-weight:800;margin-bottom:8px;">${inc.title}</div>
+      <div style="font-weight:800;margin-bottom:8px;">${escapeHtml(inc.title)}</div>
 
-      <div class="utm-box">${tri.converged ? formatUtm31T(inc.calc_utm_x, inc.calc_utm_y) : 'Sense intersecció calculable'}</div>
+      <div class="utm-box">${tri.converged ? escapeHtml(formatUtm31T(inc.calc_utm_x, inc.calc_utm_y)) : 'Sense intersecció calculable'}</div>
       ${
         tri.converged
           ? `<div id="inc-municipality-line" class="muni-line">
                ${
                  muniInfo?.municipality
-                   ? `Terme municipal estimat: <strong>${muniInfo.municipality}</strong>${muniInfo.comarca ? ` (${muniInfo.comarca})` : ''}`
+                   ? `Terme municipal estimat: <strong>${escapeHtml(muniInfo.municipality)}</strong>${muniInfo.comarca ? ` (${escapeHtml(muniInfo.comarca)})` : ''}`
                    : state.online
                      ? 'Detectant terme municipal...'
                      : 'Mode offline (municipi no consultable)'
                }
              </div>
              <div style="font-size:0.78rem;color:var(--text-muted);margin:4px 0 8px 0;">
-               Incertesa 95%: <strong>±${inc.uncertainty_radius_m} m</strong> (El·lipse ${inc.error_ellipse.semiMajorM}×${inc.error_ellipse.semiMinorM} m) · Tall: <strong>${inc.max_cut_angle_deg.toFixed(1)}°</strong>
+               Incertesa 95%: <strong>±${escapeHtml(inc.uncertainty_radius_m)} m</strong> (El·lipse ${escapeHtml(inc.error_ellipse.semiMajorM)}×${escapeHtml(inc.error_ellipse.semiMinorM)} m) · Tall: <strong>${inc.max_cut_angle_deg.toFixed(1)}°</strong>
              </div>
              <button id="btn-dispatch-emergencies" class="btn btn-primary" style="width:100%;margin-bottom:6px;">
                Enviar ubicació a Equips d'Emergència
@@ -813,19 +814,19 @@ function renderDetailPanel(inc, sightings) {
         <label class="field-lbl">Estat incident
           <select id="inc-status">
             ${INCIDENT_STATUS_OPTIONS.map(
-              (opt) => `<option value="${opt.value}" ${inc.status === opt.value ? 'selected' : ''}>${opt.label}</option>`
+              (opt) => `<option value="${escapeHtml(opt.value)}" ${inc.status === opt.value ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`
             ).join('')}
           </select>
         </label>
         <label class="field-lbl">Unitat confirmació
-          <input id="inc-unit" type="text" value="${inc.assigned_unit || ''}" placeholder="Ex. AG-MN-01" />
+          <input id="inc-unit" type="text" value="${escapeHtml(inc.assigned_unit || '')}" placeholder="Ex. AG-MN-01" />
         </label>
       </div>
 
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;">
         <button id="exp-radio" class="btn btn-secondary btn-sm">Copiar Ràdio</button>
-        ${tri.converged ? `<a class="btn btn-forest btn-sm" href="${links.icgcFocusMap}" target="_blank" rel="noopener" title="Obrir topogràfic ICGC amb punt exacte i cercle d'incertesa">ICGC Punt</a>` : ''}
-        ${tri.converged ? `<a class="btn btn-secondary btn-sm" href="${links.googleMapsDir}" target="_blank" rel="noopener">Ruta Maps</a>` : ''}
+        ${tri.converged ? `<a class="btn btn-forest btn-sm" href="${escapeHtml(links.icgcFocusMap)}" target="_blank" rel="noopener" title="Obrir topogràfic ICGC amb punt exacte i cercle d'incertesa">ICGC Punt</a>` : ''}
+        ${tri.converged ? `<a class="btn btn-secondary btn-sm" href="${escapeHtml(links.googleMapsDir)}" target="_blank" rel="noopener">Ruta Maps</a>` : ''}
         ${tri.converged ? `<button id="exp-gpx" class="btn btn-secondary btn-sm" title="Obrir a OsmAnd / Garmin">GPX</button>` : ''}
         <button id="exp-kml" class="btn btn-secondary btn-sm" title="Obrir a Google Earth o QGIS">KML</button>
         <button id="exp-geojson" class="btn btn-secondary btn-sm" title="Importar a QGIS / SIG">GeoJSON</button>
@@ -896,7 +897,7 @@ function renderDetailPanel(inc, sightings) {
       const line = document.getElementById('inc-municipality-line');
       if (!line) return;
       if (resolved?.municipality) {
-        line.innerHTML = `Terme municipal estimat: <strong>${resolved.municipality}</strong>${resolved.comarca ? ` (${resolved.comarca})` : ''}`;
+        line.innerHTML = `Terme municipal estimat: <strong>${escapeHtml(resolved.municipality)}</strong>${resolved.comarca ? ` (${escapeHtml(resolved.comarca)})` : ''}`;
       } else {
         line.textContent = `Comarca assignada: ${inc.comarca}`;
       }
@@ -1030,6 +1031,7 @@ function renderSightingCard(s) {
   const profile = ROLE_PROFILE[s.observer_role] || ROLE_PROFILE.pvi;
   const cant = s.smoke_cant || {};
   const cantSummary = formatSmokeCantSummary(cant);
+  const photoSrc = safeImageSrc(s.photo_data || s.photo_url);
   const isDiscarded = s.validation_status === 'descartada';
   const pillClass = s.is_outlier
     ? 'pill-danger'
@@ -1042,22 +1044,22 @@ function renderSightingCard(s) {
   return `
     <div class="sighting-card ${s.is_outlier ? 'outlier' : ''} ${s.validation_status === 'pendent' ? 'pending' : ''} ${isDiscarded ? 'discarded' : ''}">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
-        <strong>${s.observer_callsign} <span style="font-weight:500;color:var(--text-muted);">(${profile.label})</span></strong>
+        <strong>${escapeHtml(s.observer_callsign)} <span style="font-weight:500;color:var(--text-muted);">(${escapeHtml(profile.label)})</span></strong>
         <span class="pill ${pillClass}">
-          ${s.is_outlier ? 'OUTLIER' : formatValidationStatus(s.validation_status)}
+          ${s.is_outlier ? 'OUTLIER' : escapeHtml(formatValidationStatus(s.validation_status))}
         </span>
       </div>
-      <div>Rumb: <strong>${s.azimuth_grid_deg.toFixed(1)}° UTM</strong> (${s.azimuth_magnetic_deg}° MAG) · GPS ±${s.gps_accuracy_m} m</div>
-      ${cantSummary ? `<div style="color:var(--text-muted);">${cantSummary}</div>` : ''}
-      ${cant.alineacions ? `<div style="font-style:italic;">“${cant.alineacions}”</div>` : ''}
-      ${s.photo_data ? `<img class="photo-thumb" src="${s.photo_data}" alt="Foto columna capturada per ${s.observer_callsign}" />` : ''}
+      <div>Rumb: <strong>${Number.isFinite(s.azimuth_grid_deg) ? `${s.azimuth_grid_deg.toFixed(1)}° UTM` : '—'}</strong> (${escapeHtml(s.azimuth_magnetic_deg)}° MAG) · GPS ±${escapeHtml(s.gps_accuracy_m)} m</div>
+      ${cantSummary ? `<div style="color:var(--text-muted);">${escapeHtml(cantSummary)}</div>` : ''}
+      ${cant.alineacions ? `<div style="font-style:italic;">“${escapeHtml(cant.alineacions)}”</div>` : ''}
+      ${photoSrc ? `<img class="photo-thumb" src="${escapeHtml(photoSrc)}" alt="Foto columna capturada per ${escapeHtml(s.observer_callsign)}" />` : ''}
       <div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:4px;">
-        ${s.validation_status !== 'validada' ? `<button class="btn btn-forest btn-sm" data-sight-action="validate" data-sight-id="${s.id}">${isDiscarded ? 'Restaurar i validar' : 'Validar'}</button>` : ''}
-        ${!isDiscarded ? `<button class="btn btn-secondary btn-sm" data-sight-action="discard" data-sight-id="${s.id}">Descartar</button>` : ''}
-        ${s.is_outlier ? `<button class="btn btn-amber btn-sm" data-sight-action="force" data-sight-id="${s.id}">Forçar inclusió</button>` : ''}
+        ${s.validation_status !== 'validada' ? `<button class="btn btn-forest btn-sm" data-sight-action="validate" data-sight-id="${escapeHtml(s.id)}">${isDiscarded ? 'Restaurar i validar' : 'Validar'}</button>` : ''}
+        ${!isDiscarded ? `<button class="btn btn-secondary btn-sm" data-sight-action="discard" data-sight-id="${escapeHtml(s.id)}">Descartar</button>` : ''}
+        ${s.is_outlier ? `<button class="btn btn-amber btn-sm" data-sight-action="force" data-sight-id="${escapeHtml(s.id)}">Forçar inclusió</button>` : ''}
         ${
           !isDiscarded
-            ? `<select data-weight-id="${s.id}" aria-label="Pes estadístic" style="padding:4px 6px;font-size:0.75rem;">
+            ? `<select data-weight-id="${escapeHtml(s.id)}" aria-label="Pes estadístic" style="padding:4px 6px;font-size:0.75rem;">
                  ${[0.25, 0.5, 1.0, 1.5, 2.0]
                    .map((w) => `<option value="${w}" ${Number(s.weight_multiplier) === w ? 'selected' : ''}>Pes ×${w}</option>`)
                    .join('')}
