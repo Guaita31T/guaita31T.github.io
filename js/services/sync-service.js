@@ -5,7 +5,7 @@
  * - Suporta catàleg dinàmic de torres (`fixed_points`), fusió d'incidents i gestió de personal (`profiles`).
  * @project Guaita31T
  * @module services/sync-service
- * @version 3.2.9
+ * @version 3.2.11
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -21,7 +21,7 @@ import {
 } from '../core/state.js';
 import { TOWERS_CATALOG, normalizeTowerRecord } from '../data/towers-catalog.js';
 import { offlineStorage } from './storage-offline.js';
-import { SUPABASE_CONFIG, hasSupabaseCredentials } from '../config/supabase-config.js';
+import { SUPABASE_CONFIG, FEATURE_FLAGS, hasSupabaseCredentials } from '../config/supabase-config.js';
 import { getSupabaseClient, authService, getOrCreateCitizenDeviceHash } from './auth-service.js';
 import { audioAlert } from './audio-alert.js';
 
@@ -1070,12 +1070,38 @@ class SupabaseAdapter {
     const photoPath = await this.uploadPhotoIfNeeded(record);
     const { photo_data, ...dbPayload } = record;
 
-    const { error } = await sb.from('sightings').insert({ ...dbPayload, photo_path: photoPath });
-    if (error) {
-      if (error.message?.includes('RATE_LIMIT_EXCEEDED')) {
-        throw new Error('Control anti-spam del servidor: espera 60 segons abans d’enviar un altre avís.');
+    const edgeFnName = String(FEATURE_FLAGS.citizenEdgeFunctionName || '').trim();
+    if (isCitizen && edgeFnName) {
+      const fnBody = {
+        ...dbPayload,
+        photo_path: photoPath,
+        ...(sighting.turnstile_token ? { turnstile_token: sighting.turnstile_token } : {})
+      };
+      const { data: fnData, error: fnError } = await sb.functions.invoke(edgeFnName, {
+        body: fnBody
+      });
+
+      if (fnError || fnData?.error) {
+        const status = fnError?.context?.status;
+        const errCode = fnData?.error || '';
+        const errMsg = fnData?.message || fnError?.message || '';
+        if (
+          status === 429 ||
+          errCode === 'RATE_LIMIT_EXCEEDED' ||
+          errMsg.includes('RATE_LIMIT_EXCEEDED')
+        ) {
+          throw new Error('Control anti-spam del servidor: espera 60 segons abans d’enviar un altre avís.');
+        }
+        throw new Error(errMsg || errCode || 'Error enviant l’avís ciutadà al servidor.');
       }
-      throw error;
+    } else {
+      const { error } = await sb.from('sightings').insert({ ...dbPayload, photo_path: photoPath });
+      if (error) {
+        if (error.message?.includes('RATE_LIMIT_EXCEEDED')) {
+          throw new Error('Control anti-spam del servidor: espera 60 segons abans d’enviar un altre avís.');
+        }
+        throw error;
+      }
     }
 
     if (!isCitizen && !state.sightings.some((s) => s.id === record.id)) {

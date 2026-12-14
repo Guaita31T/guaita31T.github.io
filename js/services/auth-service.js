@@ -3,13 +3,13 @@
  * Vigilant / Agent), amb compte individual per agent i neteja segura en tancar sessió.
  * @project Guaita31T
  * @module services/auth-service
- * @version 3.2.9
+ * @version 3.2.11
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
-import { SUPABASE_CONFIG, hasSupabaseCredentials } from '../config/supabase-config.js';
+import { SUPABASE_CONFIG, FEATURE_FLAGS, hasSupabaseCredentials } from '../config/supabase-config.js';
 import { state, notifyState } from '../core/state.js';
 import { offlineStorage } from './storage-offline.js';
 
@@ -189,7 +189,7 @@ export const authService = {
   },
 
   getRoleDisplayName() {
-    if (!this.profile) return 'Ciutadà';
+    if (!this.profile) return FEATURE_FLAGS.citizenPortalEnabled ? 'Ciutadà' : 'No autenticat';
     const map = {
       coord: 'Coordinació',
       pvi: 'Vigilant / Agent',
@@ -201,14 +201,18 @@ export const authService = {
 
   getAllowedViews(syncMode) {
     if (syncMode === 'simulator') return ['coord', 'field', 'citizen'];
-    if (!this.isAuthenticatedStaff()) return ['citizen'];
+    if (!this.isAuthenticatedStaff()) {
+      return FEATURE_FLAGS.citizenPortalEnabled ? ['citizen'] : ['restricted'];
+    }
     if (this.isCoordinator()) return ['coord'];
     return ['field'];
   },
 
   getDefaultView(syncMode) {
     if (syncMode === 'simulator') return 'coord';
-    if (!this.isAuthenticatedStaff()) return 'citizen';
+    if (!this.isAuthenticatedStaff()) {
+      return FEATURE_FLAGS.citizenPortalEnabled ? 'citizen' : 'restricted';
+    }
     if (this.isCoordinator()) return 'coord';
     return 'field';
   }

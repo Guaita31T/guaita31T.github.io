@@ -3,7 +3,7 @@
  * accés diferenciat Coordinació vs Vigilant / Agent, Mode Dia/Nit, avís acústic i offline.
  * @project Guaita31T
  * @module app
- * @version 3.0.0
+ * @version 3.2.11
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -93,8 +93,58 @@ function refreshAuthButtons() {
   }
 }
 
+const RESTRICTED_PHONE_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>`;
+
+function ensureRestrictedPanel() {
+  let panel = document.getElementById('view-restricted');
+  if (!panel) {
+    const main = document.getElementById('app-main');
+    if (!main) return null;
+    panel = document.createElement('section');
+    panel.id = 'view-restricted';
+    panel.className = 'view-panel';
+    panel.setAttribute('aria-label', 'Accés restringit a personal autoritzat');
+    main.appendChild(panel);
+  }
+  return panel;
+}
+
+function renderRestrictedView() {
+  const container = ensureRestrictedPanel();
+  if (!container) return;
+
+  container.innerHTML = `
+    <div class="citizen-shell">
+      <div class="emergency-card" role="alert">
+        <div class="emergency-card-text">
+          <strong>Perill imminent o columna de fum?</strong>
+          <span>En cas d'emergència real, truca sempre directament al 112.</span>
+        </div>
+        <a href="tel:112" class="btn btn-emergency">${RESTRICTED_PHONE_ICON} 112</a>
+      </div>
+
+      <article class="card" style="text-align:center;padding:24px 20px;">
+        <h2 style="margin:0 0 8px 0;font-size:1.15rem;">Accés restringit a personal operatiu</h2>
+        <p style="margin:0 0 18px 0;font-size:0.88rem;color:var(--text-muted);line-height:1.5;">
+          Aquesta instància de <strong>Guaita31T</strong> està configurada en mode operatiu intern per a equips de prevenció d'incendis forestals (Vigilants / Agents, Torres de guaita, Guardes de Parc i Sala de Control / Coordinació PVI).
+        </p>
+        <div style="display:flex;flex-direction:column;gap:10px;max-width:340px;margin:0 auto;">
+          <button id="restricted-login-agent" type="button" class="btn btn-forest btn-lg">Accés Vigilant / Agent</button>
+          <button id="restricted-login-coord" type="button" class="btn btn-primary btn-lg">Accés Coordinació</button>
+        </div>
+      </article>
+    </div>
+  `;
+
+  const btnAgent = document.getElementById('restricted-login-agent');
+  if (btnAgent) btnAgent.onclick = () => openAuthModal('agent');
+  const btnCoord = document.getElementById('restricted-login-coord');
+  if (btnCoord) btnCoord.onclick = () => openAuthModal('coord');
+}
+
 function syncRoleNavigation() {
   const allowed = authService.getAllowedViews(syncService.mode);
+  if (allowed.includes('restricted')) ensureRestrictedPanel();
   const nav = document.getElementById('role-tabs');
   if (nav) {
     nav.classList.toggle('hidden', allowed.length <= 1);
@@ -137,6 +187,7 @@ function renderActiveView() {
   if (state.role === 'coord') renderCoordView();
   if (state.role === 'field') renderFieldView();
   if (state.role === 'citizen') renderCitizenView();
+  if (state.role === 'restricted') renderRestrictedView();
 }
 
 async function bootstrap() {
