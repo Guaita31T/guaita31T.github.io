@@ -23,6 +23,7 @@ import { computeMeridianConvergence, normalizeDeg } from '../js/core/geo-math.js
 import { generateNextIncidentCode, getArchivedDiscardedSightings } from '../js/core/state.js';
 import { computeRadarLabelLayout } from '../js/map/offline-radar.js';
 import { formatSmokeCantSummary } from '../js/core/labels.js';
+import { escapeHtml, escapeAttr, safeImageSrc, safeHttpUrl } from '../js/utils/sanitize.js';
 
 test('1. AdaptiveCircularLowPass: ignora NaN/Infinity sense corrompre sinState/cosState', () => {
   const filter = new AdaptiveCircularLowPass();
@@ -284,4 +285,45 @@ test('9. SMOKE_CANT_OPTIONS i formatSmokeCantSummary: sense ventDir ni distancia
     formatSmokeCantSummary({ color: 'gris_fosc', evolucio: 'augment', baseFocus: 'unic', tipusAparent: 'forestal' }),
     'Gris fosc · En augment · Focus únic · Forestal'
   );
+});
+
+test('10. sanitize.js: bloqueja Stored XSS i Reflected XSS (notes, paràmetres URL i esquemes perillosos)', () => {
+  // null / undefined -> ''
+  assert.equal(escapeHtml(null), '');
+  assert.equal(escapeHtml(undefined), '');
+  assert.equal(escapeAttr(null), '');
+
+  // Payload d'atac en notes: <img src=x onerror=alert(1)>
+  const notesPayload = '<img src=x onerror=alert(1)>';
+  const safeNotes = escapeHtml(notesPayload);
+  assert.equal(safeNotes, '&lt;img src=x onerror=alert(1)&gt;');
+  assert.equal(safeNotes.includes('<'), false);
+  assert.equal(safeNotes.includes('>'), false);
+
+  // Payload d'atac en paràmetre URL ?focus=41.5,2.1&c=<script>alert(1)</script>
+  const urlCodePayload = '<script>alert(1)</script>';
+  const safeCode = escapeHtml(urlCodePayload);
+  assert.equal(safeCode, '&lt;script&gt;alert(1)&lt;/script&gt;');
+  assert.equal(safeCode.includes('<script>'), false);
+
+  // Escapat de cometes i backticks en atributs
+  assert.equal(escapeAttr('a"b\'c`d&e'), 'a&quot;b&#39;c&#96;d&amp;e');
+
+  // safeImageSrc: només https/http i data:image/(jpeg|png|webp);base64,
+  assert.equal(safeImageSrc('https://cdn.example.com/foto.jpg'), 'https://cdn.example.com/foto.jpg');
+  assert.equal(safeImageSrc('http://localhost/foto.png'), 'http://localhost/foto.png');
+  assert.equal(safeImageSrc('data:image/jpeg;base64,/9j/4AAQ'), 'data:image/jpeg;base64,/9j/4AAQ');
+  assert.equal(safeImageSrc('data:image/png;base64,iVBORw0KGgo='), 'data:image/png;base64,iVBORw0KGgo=');
+  assert.equal(safeImageSrc('data:image/webp;base64,UklGRh4='), 'data:image/webp;base64,UklGRh4=');
+  assert.equal(safeImageSrc('javascript:alert(1)'), '');
+  assert.equal(safeImageSrc('data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+'), '');
+  assert.equal(safeImageSrc('data:text/html,<script>alert(1)</script>'), '');
+
+  // safeHttpUrl: només https/http (i geo: només amb allowGeo: true)
+  assert.equal(safeHttpUrl('https://visors.icgc.cat/vissir/'), 'https://visors.icgc.cat/vissir/');
+  assert.equal(safeHttpUrl('http://localhost:8080/'), 'http://localhost:8080/');
+  assert.equal(safeHttpUrl('geo:41.5,2.1?q=41.5,2.1'), '');
+  assert.equal(safeHttpUrl('geo:41.5,2.1?q=41.5,2.1', { allowGeo: true }), 'geo:41.5,2.1?q=41.5,2.1');
+  assert.equal(safeHttpUrl('javascript:alert(1)', { allowGeo: true }), '');
+  assert.equal(safeHttpUrl('data:text/html,hi'), '');
 });

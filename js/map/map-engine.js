@@ -298,7 +298,7 @@ export class MapEngine {
     ).addTo(this.measureLayer);
 
     line
-      .bindTooltip(tooltipTxt, {
+      .bindTooltip(escapeHtml(tooltipTxt), {
         permanent: true,
         direction: 'center',
         className: 'measure-tooltip'

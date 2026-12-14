@@ -1,9 +1,9 @@
 /**
- * @fileoverview Utilitats lleugeres de sanejament HTML i validació d'origen d'imatges
- * per a protecció XSS en plantilles Vanilla JS sense dependències externes.
+ * @fileoverview Mòdul centralitzat de sanejament HTML, atributs i URLs
+ * per a protecció contra Stored XSS i Reflected XSS en Vanilla JS (zero dependències).
  * @project Guaita31T
  * @module utils/sanitize
- * @version 3.2.7
+ * @version 3.2.8
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -28,6 +28,10 @@ export function escapeHtml(value) {
     .replace(/`/g, '&#96;');
 }
 
+export function escapeAttr(value) {
+  return escapeHtml(value);
+}
+
 export function safeImageSrc(url) {
   if (typeof url !== 'string') return '';
   const trimmed = url.trim();
@@ -37,6 +41,20 @@ export function safeImageSrc(url) {
     if (lower.startsWith(prefix)) {
       return trimmed;
     }
+  }
+  return '';
+}
+
+export function safeHttpUrl(url, { allowGeo = false } = {}) {
+  if (typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('https://') || lower.startsWith('http://')) {
+    return trimmed;
+  }
+  if (allowGeo && lower.startsWith('geo:')) {
+    return trimmed;
   }
   return '';
 }

@@ -55,7 +55,7 @@ import {
   closeDemoTour
 } from './demo-tour.js';
 import { openQrModal } from '../utils/qr-svg.js';
-import { escapeHtml, safeImageSrc } from '../utils/sanitize.js';
+import { escapeHtml, escapeAttr, safeImageSrc, safeHttpUrl } from '../utils/sanitize.js';
 import { loadDibaDemoScenarios, injectLiveProfessionalConfirmation } from '../services/simulator.js';
 import {
   buildEmergencyDispatchMessage,
@@ -135,7 +135,7 @@ function openEmergencyDispatchModal(inc, sightings, municipalityInfo) {
   const links = buildMapLinks(inc.calc_lat, inc.calc_lon, inc.calc_utm_x, inc.calc_utm_y, {
     code: inc.code,
     radiusM: inc.uncertainty_radius_m,
-    municipality: (typeof municipalityInfo !== 'undefined' ? municipalityInfo?.municipality : getCachedMunicipality(inc.calc_utm_x, inc.calc_utm_y)?.municipality) || '',
+    municipality: municipalityInfo?.municipality || getCachedMunicipality(inc.calc_utm_x, inc.calc_utm_y)?.municipality || '',
     isPreliminary: Boolean(inc.triangulation?.isPreliminary)
   });
   const waUrl = `https://wa.me/?text=${encodeURIComponent(msg)}`;
@@ -155,7 +155,7 @@ function openEmergencyDispatchModal(inc, sightings, municipalityInfo) {
       <textarea id="dispatch-msg" rows="9" style="width:100%;font-family:ui-monospace,monospace;font-size:0.8rem;line-height:1.4;">${escapeHtml(msg)}</textarea>
 
       <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(150px, 1fr));gap:8px;">
-        <a id="dispatch-wa" href="${escapeHtml(waUrl)}" target="_blank" rel="noopener" class="btn btn-forest">Enviar per WhatsApp</a>
+        <a id="dispatch-wa" href="${escapeAttr(safeHttpUrl(waUrl))}" target="_blank" rel="noopener" class="btn btn-forest">Enviar per WhatsApp</a>
         ${canWebShare ? '<button id="dispatch-share" type="button" class="btn btn-primary">Compartir (Apps)</button>' : ''}
         <button id="dispatch-copy" type="button" class="btn btn-secondary">Copiar missatge</button>
         <button id="dispatch-gpx" type="button" class="btn btn-amber">Descarregar GPX (OsmAnd)</button>
@@ -163,8 +163,8 @@ function openEmergencyDispatchModal(inc, sightings, municipalityInfo) {
       </div>
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:10px;">
-        <a href="${escapeHtml(links.googleMapsDir)}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" style="flex:1;">Obrir ruta Google Maps</a>
-        <a href="${escapeHtml(links.icgcFocusMap)}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" style="flex:1;">Obrir topogràfic ICGC (punt exacte)</a>
+        <a href="${escapeAttr(safeHttpUrl(links.googleMapsDir))}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" style="flex:1;">Obrir ruta Google Maps</a>
+        <a href="${escapeAttr(safeHttpUrl(links.icgcFocusMap))}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" style="flex:1;">Obrir topogràfic ICGC (punt exacte)</a>
       </div>
     </div>
   `;
@@ -248,11 +248,11 @@ function buildShell(container) {
           <div class="form-grid" style="margin-bottom:8px;">
             <select id="filter-sector" aria-label="Filtrar per sector">
               <option value="ALL">Tots els sectors</option>
-              ${SECTORS_CATALOG.map((s) => `<option value="${s.id}">${s.name}</option>`).join('')}
+              ${SECTORS_CATALOG.map((s) => `<option value="${escapeAttr(s.id)}">${escapeHtml(s.name)}</option>`).join('')}
             </select>
             <select id="filter-comarca" aria-label="Filtrar per comarca">
               <option value="ALL">Totes les comarques</option>
-              ${getAllComarques().map((c) => `<option value="${c}">${c}</option>`).join('')}
+              ${getAllComarques().map((c) => `<option value="${escapeAttr(c)}">${escapeHtml(c)}</option>`).join('')}
             </select>
           </div>
           <div id="coord-incident-list" style="display:flex;flex-direction:column;gap:8px;"></div>
@@ -420,12 +420,12 @@ Quedaran arxivades per auditoria i desapareixeran d'aquesta llista.`
       if (info.step === 0) {
         measureHud.innerHTML = `<span><strong>Regle Tàctic:</strong> Fes clic al punt d'origen (A) sobre el mapa.</span><button id="m-stop" type="button" class="btn btn-secondary btn-sm">Tancar</button>`;
       } else if (info.step === 1) {
-        measureHud.innerHTML = `<span><strong>Punt A fixat</strong> (${formatUtm31T(info.pointA.utmX, info.pointA.utmY)}). Fes clic al punt destí (B).</span><button id="m-stop" type="button" class="btn btn-secondary btn-sm">Tancar</button>`;
+        measureHud.innerHTML = `<span><strong>Punt A fixat</strong> (${escapeHtml(formatUtm31T(info.pointA.utmX, info.pointA.utmY))}). Fes clic al punt destí (B).</span><button id="m-stop" type="button" class="btn btn-secondary btn-sm">Tancar</button>`;
       } else {
         const abTxt = Number.isFinite(info.bearingAB) ? `${info.bearingAB.toFixed(1)}° UTM` : '—';
         const baTxt = Number.isFinite(info.bearingBA) ? `${info.bearingBA.toFixed(1)}°` : '—';
         measureHud.innerHTML = `
-          <span><strong>${info.distLabel}</strong> · Rumb A→B: <strong>${abTxt}</strong> (invers ${baTxt})</span>
+          <span><strong>${escapeHtml(info.distLabel)}</strong> · Rumb A→B: <strong>${escapeHtml(abTxt)}</strong> (invers ${escapeHtml(baTxt)})</span>
           <div style="display:flex;gap:4px;">
             <button id="m-clear" type="button" class="btn btn-secondary btn-sm">Nova mida</button>
             <button id="m-stop" type="button" class="btn btn-secondary btn-sm">Tancar</button>
@@ -504,7 +504,7 @@ export function renderCoordView() {
           const badgeText = tri.isPreliminary ? 'Preliminar' : tri.mode === 'official' ? 'Oficial' : 'Pendent';
           const itemClass = tri.isPreliminary ? 'preliminary' : tri.mode === 'official' ? 'official' : '';
           return `
-            <div class="incident-item ${itemClass} ${inc.id === state.selectedIncidentId ? 'selected' : ''}" data-inc-id="${escapeHtml(inc.id)}">
+            <div class="incident-item ${itemClass} ${inc.id === state.selectedIncidentId ? 'selected' : ''}" data-inc-id="${escapeAttr(inc.id)}">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
                 <strong>${escapeHtml(inc.code)}</strong>
                 <span class="pill ${badgeClass}">${badgeText}</span>
@@ -556,7 +556,7 @@ export function renderCoordView() {
           const matchHtml = match
             ? `<div class="match-box">
                  <span>Coincideix amb <strong>${escapeHtml(match.incidentCode)}</strong> · ${escapeHtml(matchSummary)}</span>
-                 <button class="btn btn-forest btn-sm" data-assign-target="${escapeHtml(match.incidentId)}" data-sight-id="${escapeHtml(s.id)}">
+                 <button class="btn btn-forest btn-sm" data-assign-target="${escapeAttr(match.incidentId)}" data-sight-id="${escapeAttr(s.id)}">
                    Agrupar a ${escapeHtml(match.incidentCode)}
                  </button>
                </div>`
@@ -571,13 +571,13 @@ export function renderCoordView() {
             <div style="font-size:0.74rem;color:var(--text-muted);">${escapeHtml(s.smoke_cant?.alineacions || 'Sense observacions')}</div>
             ${matchHtml}
             <div style="display:flex;gap:5px;flex-wrap:wrap;">
-              <button class="btn btn-forest btn-sm" style="flex:1;" data-assign-sight="${escapeHtml(s.id)}" ${!state.selectedIncidentId ? 'disabled' : ''}>
+              <button class="btn btn-forest btn-sm" style="flex:1;" data-assign-sight="${escapeAttr(s.id)}" ${!state.selectedIncidentId ? 'disabled' : ''}>
                 Agrupar a l'actiu
               </button>
-              <button class="btn btn-primary btn-sm" data-new-inc-from-sight="${escapeHtml(s.id)}" title="Crear un nou incident a partir d'aquesta visual">
+              <button class="btn btn-primary btn-sm" data-new-inc-from-sight="${escapeAttr(s.id)}" title="Crear un nou incident a partir d'aquesta visual">
                 + Nou
               </button>
-              <button class="btn btn-danger-outline btn-sm" data-discard-unassigned="${escapeHtml(s.id)}" title="Descartar aquesta visual">
+              <button class="btn btn-danger-outline btn-sm" data-discard-unassigned="${escapeAttr(s.id)}" title="Descartar aquesta visual">
                 Descartar
               </button>
             </div>
@@ -814,19 +814,19 @@ function renderDetailPanel(inc, sightings) {
         <label class="field-lbl">Estat incident
           <select id="inc-status">
             ${INCIDENT_STATUS_OPTIONS.map(
-              (opt) => `<option value="${escapeHtml(opt.value)}" ${inc.status === opt.value ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`
+              (opt) => `<option value="${escapeAttr(opt.value)}" ${inc.status === opt.value ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`
             ).join('')}
           </select>
         </label>
         <label class="field-lbl">Unitat confirmació
-          <input id="inc-unit" type="text" value="${escapeHtml(inc.assigned_unit || '')}" placeholder="Ex. AG-MN-01" />
+          <input id="inc-unit" type="text" value="${escapeAttr(inc.assigned_unit || '')}" placeholder="Ex. AG-MN-01" />
         </label>
       </div>
 
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;">
         <button id="exp-radio" class="btn btn-secondary btn-sm">Copiar Ràdio</button>
-        ${tri.converged ? `<a class="btn btn-forest btn-sm" href="${escapeHtml(links.icgcFocusMap)}" target="_blank" rel="noopener" title="Obrir topogràfic ICGC amb punt exacte i cercle d'incertesa">ICGC Punt</a>` : ''}
-        ${tri.converged ? `<a class="btn btn-secondary btn-sm" href="${escapeHtml(links.googleMapsDir)}" target="_blank" rel="noopener">Ruta Maps</a>` : ''}
+        ${tri.converged ? `<a class="btn btn-forest btn-sm" href="${escapeAttr(safeHttpUrl(links.icgcFocusMap))}" target="_blank" rel="noopener" title="Obrir topogràfic ICGC amb punt exacte i cercle d'incertesa">ICGC Punt</a>` : ''}
+        ${tri.converged ? `<a class="btn btn-secondary btn-sm" href="${escapeAttr(safeHttpUrl(links.googleMapsDir))}" target="_blank" rel="noopener">Ruta Maps</a>` : ''}
         ${tri.converged ? `<button id="exp-gpx" class="btn btn-secondary btn-sm" title="Obrir a OsmAnd / Garmin">GPX</button>` : ''}
         <button id="exp-kml" class="btn btn-secondary btn-sm" title="Obrir a Google Earth o QGIS">KML</button>
         <button id="exp-geojson" class="btn btn-secondary btn-sm" title="Importar a QGIS / SIG">GeoJSON</button>
@@ -1052,14 +1052,14 @@ function renderSightingCard(s) {
       <div>Rumb: <strong>${Number.isFinite(s.azimuth_grid_deg) ? `${s.azimuth_grid_deg.toFixed(1)}° UTM` : '—'}</strong> (${escapeHtml(s.azimuth_magnetic_deg)}° MAG) · GPS ±${escapeHtml(s.gps_accuracy_m)} m</div>
       ${cantSummary ? `<div style="color:var(--text-muted);">${escapeHtml(cantSummary)}</div>` : ''}
       ${cant.alineacions ? `<div style="font-style:italic;">“${escapeHtml(cant.alineacions)}”</div>` : ''}
-      ${photoSrc ? `<img class="photo-thumb" src="${escapeHtml(photoSrc)}" alt="Foto columna capturada per ${escapeHtml(s.observer_callsign)}" />` : ''}
+      ${photoSrc ? `<img class="photo-thumb" src="${escapeAttr(photoSrc)}" alt="Foto columna capturada per ${escapeAttr(s.observer_callsign)}" />` : ''}
       <div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:4px;">
-        ${s.validation_status !== 'validada' ? `<button class="btn btn-forest btn-sm" data-sight-action="validate" data-sight-id="${escapeHtml(s.id)}">${isDiscarded ? 'Restaurar i validar' : 'Validar'}</button>` : ''}
-        ${!isDiscarded ? `<button class="btn btn-secondary btn-sm" data-sight-action="discard" data-sight-id="${escapeHtml(s.id)}">Descartar</button>` : ''}
-        ${s.is_outlier ? `<button class="btn btn-amber btn-sm" data-sight-action="force" data-sight-id="${escapeHtml(s.id)}">Forçar inclusió</button>` : ''}
+        ${s.validation_status !== 'validada' ? `<button class="btn btn-forest btn-sm" data-sight-action="validate" data-sight-id="${escapeAttr(s.id)}">${isDiscarded ? 'Restaurar i validar' : 'Validar'}</button>` : ''}
+        ${!isDiscarded ? `<button class="btn btn-secondary btn-sm" data-sight-action="discard" data-sight-id="${escapeAttr(s.id)}">Descartar</button>` : ''}
+        ${s.is_outlier ? `<button class="btn btn-amber btn-sm" data-sight-action="force" data-sight-id="${escapeAttr(s.id)}">Forçar inclusió</button>` : ''}
         ${
           !isDiscarded
-            ? `<select data-weight-id="${escapeHtml(s.id)}" aria-label="Pes estadístic" style="padding:4px 6px;font-size:0.75rem;">
+            ? `<select data-weight-id="${escapeAttr(s.id)}" aria-label="Pes estadístic" style="padding:4px 6px;font-size:0.75rem;">
                  ${[0.25, 0.5, 1.0, 1.5, 2.0]
                    .map((w) => `<option value="${w}" ${Number(s.weight_multiplier) === w ? 'selected' : ''}>Pes ×${w}</option>`)
                    .join('')}

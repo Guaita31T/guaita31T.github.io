@@ -60,7 +60,7 @@ function validateUtm31TInput(utmX, utmY) {
 import { syncService } from '../services/sync-service.js';
 import { mapEngine } from '../map/map-engine.js';
 import { showToast } from '../app.js';
-import { escapeHtml, safeImageSrc } from '../utils/sanitize.js';
+import { escapeHtml, escapeAttr, safeImageSrc } from '../utils/sanitize.js';
 
 function getOrCreateModal(id) {
   let modal = document.getElementById(id);
@@ -142,20 +142,20 @@ export function openRadioSightingModal(defaultIncidentId = null, prefill = null)
           <label class="field-lbl">Origen de la visual
             <select id="r-tower">
               <option value="">— Punt manual / Clic al mapa —</option>
-              ${towers.map((t) => `<option value="${escapeHtml(t.id)}" ${draft.towerId === t.id && draft.sourceMode === 'tower' ? 'selected' : ''}>${escapeHtml(t.code)} · ${escapeHtml(t.name)}</option>`).join('')}
+              ${towers.map((t) => `<option value="${escapeAttr(t.id)}" ${draft.towerId === t.id && draft.sourceMode === 'tower' ? 'selected' : ''}>${escapeHtml(t.code)} · ${escapeHtml(t.name)}</option>`).join('')}
             </select>
           </label>
           <label class="field-lbl">Destí
             <select id="r-incident">
               <option value="">— Safata pendent d'agrupar —</option>
-              ${activeIncidents.map((i) => `<option value="${escapeHtml(i.id)}" ${draft.incidentId === i.id ? 'selected' : ''}>${escapeHtml(i.code)} · ${escapeHtml((i.title || '').slice(0, 28))}</option>`).join('')}
+              ${activeIncidents.map((i) => `<option value="${escapeAttr(i.id)}" ${draft.incidentId === i.id ? 'selected' : ''}>${escapeHtml(i.code)} · ${escapeHtml((i.title || '').slice(0, 28))}</option>`).join('')}
             </select>
           </label>
         </div>
 
         <div class="form-grid">
           <label class="field-lbl">Indicatiu unitat / torre
-            <input id="r-callsign" type="text" required value="${escapeHtml(draft.callsign)}" placeholder="Ex. T-OBAC o ADF-247" />
+            <input id="r-callsign" type="text" required value="${escapeAttr(draft.callsign)}" placeholder="Ex. T-OBAC o ADF-247" />
           </label>
           <label class="field-lbl">Rol observador
             <select id="r-role">
@@ -178,7 +178,7 @@ export function openRadioSightingModal(defaultIncidentId = null, prefill = null)
 
         <div class="form-grid">
           <label class="field-lbl">Azimut cantat (0–359.9°)
-            <input id="r-azimuth" type="number" min="0" max="359.9" step="0.1" required value="${escapeHtml(draft.azimuth)}" placeholder="Ex. 184.5" autofocus />
+            <input id="r-azimuth" type="number" min="0" max="359.9" step="0.1" required value="${escapeAttr(draft.azimuth)}" placeholder="Ex. 184.5" autofocus />
           </label>
           <label class="field-lbl">Referència del rumb
             <select id="r-ref">
@@ -189,7 +189,7 @@ export function openRadioSightingModal(defaultIncidentId = null, prefill = null)
         </div>
 
         <label class="field-lbl">Observacions de la columna (opcional)
-          <input id="r-notes" type="text" value="${escapeHtml(draft.notes)}" placeholder="Ex. fum gris fosc en augment rere carena" />
+          <input id="r-notes" type="text" value="${escapeAttr(draft.notes)}" placeholder="Ex. fum gris fosc en augment rere carena" />
         </label>
 
         <div style="display:flex;gap:8px;margin-top:4px;">
@@ -343,7 +343,7 @@ export function openMergeIncidentModal(sourceIncident) {
         <select id="merge-target-select">
           ${others
             .map(
-              (o) => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.code)} · ${escapeHtml(o.title)} (${escapeHtml(formatIncidentStatus(o.status))})</option>`
+              (o) => `<option value="${escapeAttr(o.id)}">${escapeHtml(o.code)} · ${escapeHtml(o.title)} (${escapeHtml(formatIncidentStatus(o.status))})</option>`
             )
             .join('')}
         </select>
@@ -412,31 +412,31 @@ export function openTowersManagerModal(editDraft = null) {
         </div>
         <div class="form-grid-3">
           <label class="field-lbl">Codi (indicatiu)
-            <input id="tm-code" type="text" required value="${escapeHtml(d.code)}" placeholder="Ex. T-MOLA" />
+            <input id="tm-code" type="text" required value="${escapeAttr(d.code)}" placeholder="Ex. T-MOLA" />
           </label>
           <label class="field-lbl">Nom del punt
-            <input id="tm-name" type="text" required value="${escapeHtml(d.name)}" placeholder="Ex. La Mola (Sant Llorenç)" />
+            <input id="tm-name" type="text" required value="${escapeAttr(d.name)}" placeholder="Ex. La Mola (Sant Llorenç)" />
           </label>
           <label class="field-lbl">Altitud (m)
-            <input id="tm-elev" type="number" value="${escapeHtml(d.elevation_m)}" placeholder="1104" />
+            <input id="tm-elev" type="number" value="${escapeAttr(d.elevation_m)}" placeholder="1104" />
           </label>
         </div>
         <div class="form-grid-4">
           <label class="field-lbl">Sector
             <select id="tm-sector">
-              ${SECTORS_CATALOG.map((s) => `<option value="${escapeHtml(s.id)}" ${selectedSectorId === s.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
+              ${SECTORS_CATALOG.map((s) => `<option value="${escapeAttr(s.id)}" ${selectedSectorId === s.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
             </select>
           </label>
           <label class="field-lbl">Comarca
             <select id="tm-comarca">
-              ${comarcaOptions.map((c) => `<option value="${escapeHtml(c)}" ${d.comarca === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+              ${comarcaOptions.map((c) => `<option value="${escapeAttr(c)}" ${d.comarca === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
             </select>
           </label>
           <label class="field-lbl">UTM 31T Est (X)
-            <input id="tm-utmx" type="number" step="0.1" required value="${escapeHtml(d.utm_x)}" placeholder="418050" />
+            <input id="tm-utmx" type="number" step="0.1" required value="${escapeAttr(d.utm_x)}" placeholder="418050" />
           </label>
           <label class="field-lbl">UTM 31T Nord (Y)
-            <input id="tm-utmy" type="number" step="0.1" required value="${escapeHtml(d.utm_y)}" placeholder="4610200" />
+            <input id="tm-utmy" type="number" step="0.1" required value="${escapeAttr(d.utm_y)}" placeholder="4610200" />
           </label>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
@@ -473,13 +473,13 @@ export function openTowersManagerModal(editDraft = null) {
                   <td>${escapeHtml(t.sectorName)}<br><span style="color:var(--text-muted);font-size:0.72rem;">${escapeHtml(t.comarca)}</span></td>
                   <td style="font-family:ui-monospace,monospace;font-size:0.74rem;white-space:nowrap;">${Number.isFinite(t.utm_x) ? `${Math.round(t.utm_x)} E` : '—'} · ${Number.isFinite(t.utm_y) ? `${Math.round(t.utm_y)} N` : '—'}</td>
                   <td>
-                    <button type="button" class="btn btn-sm ${t.is_active !== false ? 'btn-forest' : 'btn-secondary'}" data-tm-toggle="${escapeHtml(t.id)}">
+                    <button type="button" class="btn btn-sm ${t.is_active !== false ? 'btn-forest' : 'btn-secondary'}" data-tm-toggle="${escapeAttr(t.id)}">
                       ${t.is_active !== false ? 'Activa' : 'Inactiva'}
                     </button>
                   </td>
                   <td style="white-space:nowrap;">
-                    <button type="button" class="btn btn-secondary btn-sm" data-tm-edit="${escapeHtml(t.id)}">Editar</button>
-                    <button type="button" class="btn btn-danger-outline btn-sm" data-tm-del="${escapeHtml(t.id)}">Eliminar</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-tm-edit="${escapeAttr(t.id)}">Editar</button>
+                    <button type="button" class="btn btn-danger-outline btn-sm" data-tm-del="${escapeAttr(t.id)}">Eliminar</button>
                   </td>
                 </tr>`
               )
@@ -852,7 +852,7 @@ export function openStatsModal(sectorFilter = 'ALL') {
           ${st.topUnits.map((u) => `<tr><td>${escapeHtml(u.callsign)}</td><td>${escapeHtml(ROLE_PROFILE[u.role]?.label || u.role)}</td><td>${u.total}</td><td>${u.valid}</td><td>${u.outliers}</td></tr>`).join('')}
         </tbody>
       </table>
-      <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v3.2.5 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
+      <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v3.2.8 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
       <script>window.print();</script>
     </body></html>`);
     win.document.close();
@@ -902,8 +902,8 @@ export async function openStaffManagerModal() {
               ? profiles
                   .map(
                     (p) => `
-                  <div class="staff-row ${p.is_active ? '' : 'is-inactive'}" data-staff-id="${escapeHtml(p.id)}">
-                    <input type="text" class="sm-callsign" value="${escapeHtml(p.callsign)}" aria-label="Indicatiu" />
+                  <div class="staff-row ${p.is_active ? '' : 'is-inactive'}" data-staff-id="${escapeAttr(p.id)}">
+                    <input type="text" class="sm-callsign" value="${escapeAttr(p.callsign)}" aria-label="Indicatiu" />
                     <select class="sm-role" aria-label="Rol">
                       <option value="coord" ${p.role === 'coord' ? 'selected' : ''}>Coordinació</option>
                       <option value="pvi" ${p.role === 'pvi' ? 'selected' : ''}>Vigilant / Agent</option>
@@ -911,7 +911,7 @@ export async function openStaffManagerModal() {
                       <option value="park_ranger" ${p.role === 'park_ranger' ? 'selected' : ''}>Guarda de Parc</option>
                     </select>
                     <select class="sm-sector" aria-label="Sector">
-                      ${SECTORS_CATALOG.map((s) => `<option value="${escapeHtml(s.id)}" ${p.sector_id === s.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
+                      ${SECTORS_CATALOG.map((s) => `<option value="${escapeAttr(s.id)}" ${p.sector_id === s.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
                     </select>
                     <label class="overlay-chip" style="justify-content:center;">
                       <input type="checkbox" class="sm-active" ${p.is_active ? 'checked' : ''} />
@@ -1016,17 +1016,17 @@ export function openDiscardedArchiveModal() {
                 </div>
                 ${
                   photoSrc
-                    ? `<div><a href="${escapeHtml(photoSrc)}" target="_blank" rel="noopener" style="font-size:0.74rem;font-weight:700;color:var(--forest-green);">Veure fotografia adjunta ↗</a></div>`
+                    ? `<div><a href="${escapeAttr(photoSrc)}" target="_blank" rel="noopener" style="font-size:0.74rem;font-weight:700;color:var(--forest-green);">Veure fotografia adjunta ↗</a></div>`
                     : ''
                 }
                 <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">
-                  <button type="button" class="btn btn-forest btn-sm" data-arch-inbox="${escapeHtml(s.id)}">
+                  <button type="button" class="btn btn-forest btn-sm" data-arch-inbox="${escapeAttr(s.id)}">
                     Tornar a la safata
                   </button>
-                  <button type="button" class="btn btn-secondary btn-sm" data-arch-assign="${escapeHtml(s.id)}" ${activeSelectedInc ? '' : 'disabled'} title="${activeSelectedInc ? `Assignar a ${escapeHtml(activeSelectedInc.code)}` : 'Selecciona un incident actiu primer'}">
+                  <button type="button" class="btn btn-secondary btn-sm" data-arch-assign="${escapeAttr(s.id)}" ${activeSelectedInc ? '' : 'disabled'} title="${activeSelectedInc ? `Assignar a ${escapeAttr(activeSelectedInc.code)}` : 'Selecciona un incident actiu primer'}">
                     ${activeSelectedInc ? `Assignar a ${escapeHtml(activeSelectedInc.code)}` : "Assignar a l'actiu"}
                   </button>
-                  <button type="button" class="btn btn-primary btn-sm" data-arch-newinc="${escapeHtml(s.id)}">
+                  <button type="button" class="btn btn-primary btn-sm" data-arch-newinc="${escapeAttr(s.id)}">
                     + Nou incident
                   </button>
                 </div>
@@ -1049,7 +1049,7 @@ export function openDiscardedArchiveModal() {
         </p>
 
         <div class="form-grid" style="margin-bottom:10px;">
-          <input id="da-search" type="text" value="${escapeHtml(searchQuery)}" placeholder="Cercar per indicatiu, nota o UTM..." />
+          <input id="da-search" type="text" value="${escapeAttr(searchQuery)}" placeholder="Cercar per indicatiu, nota o UTM..." />
           <select id="da-role" aria-label="Filtrar per rol">
             <option value="ALL" ${roleFilter === 'ALL' ? 'selected' : ''}>Tots els rols</option>
             <option value="tower" ${roleFilter === 'tower' ? 'selected' : ''}>Torre / Guaita fixa</option>

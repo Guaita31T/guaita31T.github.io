@@ -28,7 +28,7 @@ import { audioAlert } from './audio-alert.js';
 const CHANNEL_NAME = 'guaita31t_realtime_bus';
 
 const DEMO_PROFILES = [
-  { id: 'sim-coord-1', callsign: 'CECAT', role: 'coord', sector_id: 'METRO_NORD', default_tower_id: null, is_active: true },
+  { id: 'sim-coord-1', callsign: 'COORD-DIBA', role: 'coord', sector_id: 'METRO_NORD', default_tower_id: null, is_active: true },
   { id: 'sim-pvi-1', callsign: 'AG-MN-01', role: 'pvi', sector_id: 'METRO_NORD', default_tower_id: null, is_active: true },
   { id: 'sim-pvi-2', callsign: 'AG-MS-02', role: 'pvi', sector_id: 'METRO_SUD', default_tower_id: null, is_active: true },
   { id: 'sim-tower-1', callsign: 'T-OBAC', role: 'tower', sector_id: 'METRO_NORD', default_tower_id: 't-obac', is_active: true },
@@ -67,7 +67,7 @@ class SimulatorAdapter {
       id: generateUuid(),
       incident_id: incidentId || null,
       sighting_id: sightingId || null,
-      actor_callsign: 'CECAT (Simulador)',
+      actor_callsign: 'Sala de Control (Simulador)',
       action,
       payload_diff: payloadDiff,
       created_at: new Date().toISOString()
@@ -1177,7 +1177,7 @@ class DemoSandboxAdapter {
       id: generateUuid(),
       incident_id: incidentId || null,
       sighting_id: sightingId || null,
-      actor_callsign: 'CECAT (Mode Demo)',
+      actor_callsign: 'Sala de Control (Mode Demo)',
       action,
       payload_diff: payloadDiff,
       created_at: new Date().toISOString()

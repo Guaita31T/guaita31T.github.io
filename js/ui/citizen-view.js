@@ -17,6 +17,7 @@ import { compassHud } from '../hardware/compass-hud.js';
 import { syncService } from '../services/sync-service.js';
 import { showSubmissionConfirmation } from './confirm-overlay.js';
 import { showToast } from '../app.js';
+import { escapeHtml, escapeAttr, safeImageSrc } from '../utils/sanitize.js';
 
 const RATE_LIMIT_MS = 60000;
 const LAST_SEND_KEY = 'guaita31t_citizen_last_send';
@@ -112,7 +113,7 @@ export function renderCitizenView() {
                  <span class="gps-ok-icon">${ICON_CHECK}</span>
                  <div>
                    <strong>Ubicació obtinguda correctament</strong>
-                   <div>${formatUtm31T(cDraft.utmX, cDraft.utmY)} (precisió ±${cDraft.acc} m) · Passant al pas 2...</div>
+                   <div>${escapeHtml(formatUtm31T(cDraft.utmX, cDraft.utmY))} (precisió ±${escapeHtml(cDraft.acc)} m) · Passant al pas 2...</div>
                  </div>
                </div>`
             : `<button id="c-btn-gps" type="button" class="btn btn-forest btn-xl">
@@ -123,7 +124,7 @@ export function renderCitizenView() {
         ${
           cDraft.gpsReady && !cDraft.gpsJustCaptured
             ? `<div class="citizen-status-line">
-                 Ubicació fixada: <strong>${formatUtm31T(cDraft.utmX, cDraft.utmY)}</strong> (±${cDraft.acc} m)
+                 Ubicació fixada: <strong>${escapeHtml(formatUtm31T(cDraft.utmX, cDraft.utmY))}</strong> (±${escapeHtml(cDraft.acc)} m)
                </div>
                <button id="c-step1-next" type="button" class="btn btn-primary btn-lg">Continuar al pas 2 →</button>`
             : !cDraft.gpsJustCaptured
@@ -168,7 +169,7 @@ export function renderCitizenView() {
         <div class="confirm-summary" style="margin:0;">
           <div class="confirm-summary-row">
             <span>Ubicació (ETRS89 UTM 31T)</span>
-            <strong>${formatUtm31T(cDraft.utmX, cDraft.utmY)}</strong>
+            <strong>${escapeHtml(formatUtm31T(cDraft.utmX, cDraft.utmY))}</strong>
           </div>
           <div class="confirm-summary-row">
             <span>Direcció cap al fum</span>
@@ -180,10 +181,10 @@ export function renderCitizenView() {
           </div>
         </div>
 
-        ${cDraft.photoData ? `<img class="photo-thumb" src="${cDraft.photoData}" alt="Captura de la columna de fum" />` : ''}
+        ${safeImageSrc(cDraft.photoData) ? `<img class="photo-thumb" src="${escapeAttr(safeImageSrc(cDraft.photoData))}" alt="Captura de la columna de fum" />` : ''}
 
         <label class="field-lbl">Referència breu (opcional)
-          <input id="c-notes" type="text" value="${cDraft.notes}" placeholder="Ex. fum gris darrere la carena" />
+          <input id="c-notes" type="text" value="${escapeAttr(cDraft.notes)}" placeholder="Ex. fum gris darrere la carena" />
         </label>
 
         <div class="citizen-legal-box" role="note">

@@ -9,6 +9,8 @@
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
+import { escapeHtml, escapeAttr } from '../utils/sanitize.js';
+
 const ICON_CHECK_CIRCLE = `<svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`;
 const ICON_PHONE = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>`;
 
@@ -40,8 +42,8 @@ export function showSubmissionConfirmation({
            .map(
              ([k, v]) => `
              <div class="confirm-summary-row">
-               <span>${k}</span>
-               <strong>${v}</strong>
+               <span>${escapeHtml(k)}</span>
+               <strong>${escapeHtml(v)}</strong>
              </div>`
            )
            .join('')}
@@ -51,15 +53,15 @@ export function showSubmissionConfirmation({
   overlay.innerHTML = `
     <div class="confirm-screen-inner">
       <div class="confirm-icon ${isOffline ? 'is-offline' : ''}">${ICON_CHECK_CIRCLE}</div>
-      <h2 class="confirm-title">${title}</h2>
-      <p class="confirm-subtitle">${subtitle}</p>
+      <h2 class="confirm-title">${escapeHtml(title)}</h2>
+      <p class="confirm-subtitle">${escapeHtml(subtitle)}</p>
       ${detailsHtml}
 
-      ${questionText ? `<div class="confirm-question">${questionText}</div>` : ''}
-      ${closeHint ? `<p class="confirm-close-hint">${closeHint}</p>` : ''}
+      ${questionText ? `<div class="confirm-question">${escapeHtml(questionText)}</div>` : ''}
+      ${closeHint ? `<p class="confirm-close-hint">${escapeHtml(closeHint)}</p>` : ''}
       <div class="confirm-actions">
-        <button id="confirm-primary-btn" type="button" class="btn ${primaryVariant} btn-lg">
-          ${primaryLabel}
+        <button id="confirm-primary-btn" type="button" class="btn ${escapeAttr(primaryVariant)} btn-lg">
+          ${escapeHtml(primaryLabel)}
         </button>
         ${
           showEmergency112

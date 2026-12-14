@@ -35,6 +35,8 @@ const ALIGN_POS = {
   10: [6, 28, 50]
 };
 
+import { escapeHtml } from './sanitize.js';
+
 const GF_EXP = new Uint8Array(512);
 const GF_LOG = new Uint8Array(256);
 (() => {
@@ -362,16 +364,16 @@ export function openQrModal({ url, title = 'Escaneja amb el mòbil', subtitle = 
   try {
     svgHtml = renderQrSvg(url, 236);
   } catch (err) {
-    svgHtml = `<p style="color:var(--danger);font-size:0.84rem;">${err.message}</p>`;
+    svgHtml = `<p style="color:var(--danger);font-size:0.84rem;">${escapeHtml(err.message)}</p>`;
   }
 
   modal.innerHTML = `
     <div class="card modal-card" style="max-width:380px;text-align:center;">
       <div class="card-title">
-        <span>${title}</span>
+        <span>${escapeHtml(title)}</span>
         <button id="qr-close" type="button" class="btn btn-secondary btn-sm">✕</button>
       </div>
-      ${subtitle ? `<p style="margin:0 0 10px 0;font-size:0.82rem;color:var(--text-muted);">${subtitle}</p>` : ''}
+      ${subtitle ? `<p style="margin:0 0 10px 0;font-size:0.82rem;color:var(--text-muted);">${escapeHtml(subtitle)}</p>` : ''}
       <div class="qr-box">${svgHtml}</div>
       <p style="margin:10px 0 10px 0;font-size:0.76rem;color:var(--text-muted);">
         Obre la càmera del mòbil i enfoca el codi QR per carregar el punt exacte sobre el topogràfic ICGC i obrir-lo a OsmAnd o Google Maps.

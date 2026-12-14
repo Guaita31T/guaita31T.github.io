@@ -25,6 +25,7 @@ import { authService } from '../services/auth-service.js';
 import { openAuthModal } from './auth-modal.js';
 import { showSubmissionConfirmation } from './confirm-overlay.js';
 import { showToast } from '../app.js';
+import { escapeHtml, escapeAttr, safeImageSrc } from '../utils/sanitize.js';
 
 let initialized = false;
 function createEmptySmokeDescription() {
@@ -66,7 +67,7 @@ function renderPills(key, options, selectedValue) {
       const val = typeof opt === 'string' ? opt : opt.value;
       const lbl = typeof opt === 'string' ? opt : opt.label;
       const isSelected = selectedValue === val;
-      return `<button type="button" class="choice-pill ${isSelected ? 'selected' : ''}" aria-pressed="${isSelected ? 'true' : 'false'}" data-cant-key="${key}" data-cant-val="${val}">${lbl}</button>`;
+      return `<button type="button" class="choice-pill ${isSelected ? 'selected' : ''}" aria-pressed="${isSelected ? 'true' : 'false'}" data-cant-key="${escapeAttr(key)}" data-cant-val="${escapeAttr(val)}">${escapeHtml(lbl)}</button>`;
     })
     .join('');
 }
@@ -118,6 +119,7 @@ export function renderFieldView() {
   }
 
   const lockProfileFields = syncService.mode === 'supabase' && !authService.isCoordinator();
+  const safePhotoSrc = safeImageSrc(draft.photoData);
 
   container.innerHTML = `
     <div class="mobile-shell">
@@ -125,7 +127,7 @@ export function renderFieldView() {
         <div class="card-title">1. Identificació i Posició (ETRS89 UTM 31T)</div>
         <div class="form-grid">
           <label class="field-lbl">Indicatiu / Agent
-            <input id="f-callsign" type="text" value="${state.fieldProfile.callsign}" ${lockProfileFields ? 'readonly title="Assignat pel teu usuari oficial"' : ''} />
+            <input id="f-callsign" type="text" value="${escapeAttr(state.fieldProfile.callsign)}" ${lockProfileFields ? 'readonly title="Assignat pel teu usuari oficial"' : ''} />
           </label>
           <label class="field-lbl">Perfil observador
             <select id="f-role" ${lockProfileFields ? 'disabled title="Assignat pel teu usuari oficial"' : ''}>
@@ -137,7 +139,7 @@ export function renderFieldView() {
           <label class="field-lbl">Torre / Punt fix (opcional)
             <select id="f-tower">
               <option value="">— Posició GPS del dispositiu —</option>
-              ${getActiveTowers().map((t) => `<option value="${t.id}" ${state.fieldProfile.towerId === t.id ? 'selected' : ''}>${t.name} (${t.elevation_m} m)</option>`).join('')}
+              ${getActiveTowers().map((t) => `<option value="${escapeAttr(t.id)}" ${state.fieldProfile.towerId === t.id ? 'selected' : ''}>${escapeHtml(t.name)} (${escapeHtml(t.elevation_m)} m)</option>`).join('')}
             </select>
           </label>
         </div>
@@ -163,12 +165,12 @@ export function renderFieldView() {
           ${draft.azimuthMag !== null ? '<span class="pill pill-official">Rumb llest</span>' : '<span class="pill pill-warn">Sense rumb</span>'}
         </div>
 
-        ${draft.photoData ? `<img class="photo-thumb" style="margin-top:10px;" src="${draft.photoData}" alt="Captura HUD" />` : ''}
+        ${safePhotoSrc ? `<img class="photo-thumb" style="margin-top:10px;" src="${escapeAttr(safePhotoSrc)}" alt="Captura HUD" />` : ''}
 
         <details class="manual-details">
           <summary>Tens brúixola física o alidada? Introdueix els graus manualment</summary>
           <label class="field-lbl" style="margin-top:8px;">Azimut magnètic (0–359.9°)
-            <input id="f-az-input" type="number" min="0" max="359.9" step="0.5" value="${draft.azimuthMag ?? ''}" placeholder="Ex. 225.0" />
+            <input id="f-az-input" type="number" min="0" max="359.9" step="0.5" value="${escapeAttr(draft.azimuthMag ?? '')}" placeholder="Ex. 225.0" />
           </label>
         </details>
       </div>
@@ -186,7 +188,7 @@ export function renderFieldView() {
           <div><label class="field-lbl">Base visible</label><div class="pill-group">${renderPills('baseFocus', SMOKE_CANT_OPTIONS.baseFocus, draft.cant.baseFocus)}</div></div>
           <div><label class="field-lbl">Tipus aparent</label><div class="pill-group">${renderPills('tipusAparent', SMOKE_CANT_OPTIONS.tipusAparent, draft.cant.tipusAparent)}</div></div>
           <label class="field-lbl">Alineacions / Referències
-            <input id="f-alineacions" type="text" value="${draft.cant.alineacions}" placeholder="Ex. darrere carena X, a l'esquerra de torre elèctrica" />
+            <input id="f-alineacions" type="text" value="${escapeAttr(draft.cant.alineacions)}" placeholder="Ex. darrere carena X, a l'esquerra de torre elèctrica" />
           </label>
         </div>
       </div>

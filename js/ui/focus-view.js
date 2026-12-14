@@ -14,7 +14,7 @@ import { latLonToUtm31T, utmDistanceAndBearing, formatUtm31T } from '../core/geo
 import { startGpsWatch } from '../hardware/geo-sensor.js';
 import { ICGC_LIMITS_WMS_URL, ICGC_LIMITS_WMS_LAYERS, CATASTRO_WMS_URL } from '../map/map-engine.js';
 import { openQrModal } from '../utils/qr-svg.js';
-import { escapeHtml } from '../utils/sanitize.js';
+import { escapeHtml, escapeAttr, safeHttpUrl } from '../utils/sanitize.js';
 import { showToast } from '../app.js';
 
 let focusMap = null;
@@ -109,15 +109,15 @@ export function renderFocusView(focusData) {
         </div>
         <div class="focus-bar-actions">
           <button id="focus-btn-gps" type="button" class="btn btn-forest btn-sm">La meva posició (GPS)</button>
-          <a href="${escapeHtml(gMapsDir)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">Ruta Google Maps</a>
+          <a href="${escapeAttr(safeHttpUrl(gMapsDir))}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">Ruta Google Maps</a>
           ${
             mobile
-              ? `<a href="${escapeHtml(geoUri)}" class="btn btn-amber btn-sm" title="Obrir punt a OsmAnd, OruxMaps o app GPS del mòbil">App GPS (OsmAnd)</a>`
+              ? `<a href="${escapeAttr(safeHttpUrl(geoUri, { allowGeo: true }))}" class="btn btn-amber btn-sm" title="Obrir punt a OsmAnd, OruxMaps o app GPS del mòbil">App GPS (OsmAnd)</a>`
               : ''
           }
           <button id="focus-btn-gpx" type="button" class="btn btn-amber btn-sm" title="Descarregar punt GPX per a OsmAnd, QGIS o Garmin">Descarregar GPX</button>
           <button id="focus-btn-qr" type="button" class="btn btn-secondary btn-sm" title="Escanejar amb un telèfon mòbil">Codi QR</button>
-          <a href="${escapeHtml(vissirUrl)}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">VISSIR ICGC</a>
+          <a href="${escapeAttr(safeHttpUrl(vissirUrl))}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">VISSIR ICGC</a>
           <button id="focus-btn-copy" type="button" class="btn btn-secondary btn-sm">Copiar UTM</button>
         </div>
       </div>

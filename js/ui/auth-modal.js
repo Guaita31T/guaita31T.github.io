@@ -1,5 +1,5 @@
 /**
- * @fileoverview Diàleg d'accés diferenciat entre Coordinació (CECAT) i Vigilant / Agent,
+ * @fileoverview Diàleg d'accés diferenciat entre Coordinació (Sala de Control / PVI) i Vigilant / Agent,
  * amb validació estricta del perfil assignat a cada usuari individual.
  * @project Guaita31T
  * @module ui/auth-modal
@@ -12,6 +12,7 @@
 import { authService } from '../services/auth-service.js';
 import { syncService } from '../services/sync-service.js';
 import { showToast } from '../app.js';
+import { escapeHtml } from '../utils/sanitize.js';
 
 export function openAuthModal(portal = 'agent') {
   let modal = document.getElementById('auth-modal');
@@ -38,10 +39,10 @@ export function openAuthModal(portal = 'agent') {
         ${
           profile
             ? `<div style="background:var(--surface-alt);border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:12px;font-size:0.88rem;">
-                 <div><strong>Indicatiu:</strong> ${profile.callsign}</div>
-                 <div><strong>Perfil:</strong> ${authService.getRoleDisplayName()}</div>
-                 <div><strong>Sector:</strong> ${profile.sector_id}</div>
-                 <div style="font-size:0.76rem;color:var(--text-muted);margin-top:4px;">Usuari: ${authService.user?.email || '—'}</div>
+                 <div><strong>Indicatiu:</strong> ${escapeHtml(profile.callsign)}</div>
+                 <div><strong>Perfil:</strong> ${escapeHtml(authService.getRoleDisplayName())}</div>
+                 <div><strong>Sector:</strong> ${escapeHtml(profile.sector_id)}</div>
+                 <div style="font-size:0.76rem;color:var(--text-muted);margin-top:4px;">Usuari: ${escapeHtml(authService.user?.email || '—')}</div>
                </div>
                <button id="auth-logout" class="btn btn-primary btn-lg">Tancar sessió i sortir</button>`
             : `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:12px;">

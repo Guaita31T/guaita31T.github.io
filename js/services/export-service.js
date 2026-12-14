@@ -18,7 +18,7 @@ import {
   buildErrorEllipsePolygon
 } from '../core/geo-math.js';
 import { formatIncidentStatus, formatValidationStatus } from '../core/labels.js';
-import { escapeHtml } from '../utils/sanitize.js';
+import { escapeHtml, escapeAttr, safeHttpUrl } from '../utils/sanitize.js';
 
 function escapeXml(str = '') {
   return String(str)
@@ -183,7 +183,7 @@ export function exportIncidentGpx(incident, sightings, municipalityInfo = null) 
   }
 
   const gpx = `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Guaita31T v3.2.5" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="Guaita31T v3.2.8" xmlns="http://www.topografix.com/GPX/1/1">
   <metadata>
     <name>${escapeXml(`Guaita31T · ${incident.code}`)}</name>
     <time>${new Date().toISOString()}</time>
@@ -197,7 +197,7 @@ ${waypoints.join('\n')}
 export function exportIncidentJson(incident, sightings) {
   const payload = {
     exported_at: new Date().toISOString(),
-    system: 'Guaita31T v3.2.5',
+    system: 'Guaita31T v3.2.8',
     crs: 'ETRS89 / UTM zone 31N (EPSG:25831)',
     incident,
     sightings
@@ -383,7 +383,7 @@ export function exportIncidentKml(incident, sightings, municipalityInfo = null) 
 <kml xmlns="http://www.opengis.net/kml/2.2">
   <Document>
     <name>${escapeXml(`Guaita31T · ${incident.code} · ${incident.title}`)}</name>
-    <description>${escapeXml('Exportació cartogràfica generada per Guaita31T v3.2.5 (ETRS89 UTM 31T)')}</description>
+    <description>${escapeXml('Exportació cartogràfica generada per Guaita31T v3.2.8 (ETRS89 UTM 31T)')}</description>
     <Style id="style-official">
       <LineStyle><color>ff2e10c8</color><width>3</width></LineStyle>
       <PolyStyle><color>442e10c8</color></PolyStyle>
@@ -456,12 +456,12 @@ export function openPrintableReport(incident, sightings, municipalityInfo = null
       <div><strong>Incertesa (95%) / Tall:</strong> ${tri.converged ? `±${escapeHtml(incident.uncertainty_radius_m)} m · ${Number.isFinite(incident.max_cut_angle_deg) ? incident.max_cut_angle_deg.toFixed(1) : '—'}°` : 'Sense intersecció'}</div>
     </div>
     <p><strong>Observacions:</strong> ${escapeHtml(incident.notes || 'Sense observacions.')}</p>
-    ${tri.converged ? `<p><strong>Enllaços:</strong> <a href="${escapeHtml(links.icgcFocusMap)}">Topogràfic ICGC (punt exacte)</a> · <a href="${escapeHtml(links.googleMapsDir)}">Ruta Google Maps</a></p>` : ''}
+    ${tri.converged ? `<p><strong>Enllaços:</strong> <a href="${escapeAttr(safeHttpUrl(links.icgcFocusMap))}">Topogràfic ICGC (punt exacte)</a> · <a href="${escapeAttr(safeHttpUrl(links.googleMapsDir))}">Ruta Google Maps</a></p>` : ''}
     <table>
       <thead><tr><th>Indicatiu</th><th>Rol</th><th>Estat</th><th>Origen UTM 31T</th><th>Rumb UTM</th><th>Residu</th><th>Hora</th></tr></thead>
       <tbody>${rowsHtml}</tbody>
     </table>
-    <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v3.2.5 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
+    <div class="footer">© 2026 Lluís Calsina Pipó — Guaita31T v3.2.8 · Generat el ${new Date().toLocaleString('ca-ES')}</div>
     <script>window.print();</script>
   </body></html>`);
   win.document.close();
