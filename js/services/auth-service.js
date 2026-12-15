@@ -3,10 +3,10 @@
  * Vigilant / Agent), amb compte individual per agent i neteja segura en tancar sessió.
  * @project Guaita31T
  * @module services/auth-service
- * @version 3.3.1
+ * @version 3.3.2
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
- * @license Propietària — Obra original protegida per la LPI (preparada per a inscripció al RPI).
+ * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
 import { SUPABASE_CONFIG, FEATURE_FLAGS, hasSupabaseCredentials } from '../config/supabase-config.js';

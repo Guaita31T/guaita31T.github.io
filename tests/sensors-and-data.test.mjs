@@ -3,7 +3,7 @@
  * i sanejament de catàleg de torres (normalizeTowerRecord, parseTowersCsv).
  * Execució: node --test tests/sensors-and-data.test.mjs
  * @project Guaita31T
- * @version 3.3.1
+ * @version 3.3.2
  */
 
 import test from 'node:test';
@@ -357,8 +357,8 @@ test('11. parseStaffCsv: parseja altes i baixes massives (comes i punt i coma) i
   assert.equal(rows[2].password, '');
 });
 
-test('12. Configuració pre-auditoria v3.3.1: versió unificada, portal ciutadà desactivat i codi base sense claus', () => {
-  assert.equal(APP_VERSION, '3.3.1');
+test('12. Configuració pre-auditoria v3.3.2: versió unificada, portal ciutadà desactivat i codi base sense claus', () => {
+  assert.equal(APP_VERSION, '3.3.2');
   assert.equal(FEATURE_FLAGS.citizenPortalEnabled, false);
   assert.equal(FEATURE_FLAGS.staffAdminEdgeFunctionName, 'manage-staff-users');
   // Sense env.js carregat a Node, el codi base no conté credencials hardcodejades

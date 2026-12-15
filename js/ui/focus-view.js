@@ -4,10 +4,10 @@
  * i mòbil (obertura directa a OsmAnd/OruxMaps via geo: + GPS en directe).
  * @project Guaita31T
  * @module ui/focus-view
- * @version 3.3.1
+ * @version 3.3.2
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
- * @license Propietària — Obra original protegida per la LPI (preparada per a inscripció al RPI).
+ * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
 import { latLonToUtm31T, utmDistanceAndBearing, formatUtm31T } from '../core/geo-math.js';

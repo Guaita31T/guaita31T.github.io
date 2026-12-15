@@ -5,10 +5,10 @@
  * i motor anti-solapament d'etiquetes (FOCUS, observadors i torres) amb fons llegible.
  * @project Guaita31T
  * @module map/offline-radar
- * @version 3.3.1
+ * @version 3.3.2
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
- * @license Propietària — Obra original protegida per la LPI (preparada per a inscripció al RPI).
+ * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
 import { projectUtmPoint, formatUtm31T, ROLE_PROFILE } from '../core/geo-math.js';

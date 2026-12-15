@@ -3,10 +3,10 @@
  * i diàleg institucional "Quant a Guaita31T" amb avís d'autoria, versió i estat del sistema.
  * @project Guaita31T
  * @module services/pwa-install
- * @version 3.3.1
+ * @version 3.3.2
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
- * @license Propietària — Obra original protegida per la LPI (preparada per a inscripció al RPI).
+ * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
 import { showToast } from '../app.js';
@@ -156,7 +156,7 @@ export function openAboutModal() {
       </div>
 
       <p style="margin:0 0 12px 0;font-size:0.75rem;color:var(--text-muted);line-height:1.4;">
-        © 2026 Lluís Calsina Pipó — Guaita31T. Tots els drets reservats. Programari propietari — Obra original protegida per la LPI (preparada per a inscripció al RPI).
+        © 2026 Lluís Calsina Pipó — Guaita31T. Tots els drets reservats. Programari propietari — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
       </p>
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
