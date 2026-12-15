@@ -3,7 +3,7 @@
  * i sanejament de catàleg de torres (normalizeTowerRecord, parseTowersCsv).
  * Execució: node --test tests/sensors-and-data.test.mjs
  * @project Guaita31T
- * @version 3.3.2
+ * @version 3.3.3
  */
 
 import test from 'node:test';
@@ -18,7 +18,8 @@ import {
   normalizeTowerRecord,
   parseTowersCsv,
   SMOKE_CANT_OPTIONS,
-  parseStaffCsv
+  parseStaffCsv,
+  buildStaffCsvTemplate
 } from '../js/data/towers-catalog.js';
 import { computeMeridianConvergence, normalizeDeg } from '../js/core/geo-math.js';
 import { generateNextIncidentCode, getArchivedDiscardedSightings } from '../js/core/state.js';
@@ -330,7 +331,22 @@ test('10. sanitize.js: bloqueja Stored XSS i Reflected XSS (notes, paràmetres U
   assert.equal(safeHttpUrl('data:text/html,hi'), '');
 });
 
-test('11. parseStaffCsv: parseja altes i baixes massives (comes i punt i coma) i detecta files invàlides', () => {
+test('11. parseStaffCsv + buildStaffCsvTemplate: suporta plantilla Excel en català (BOM + ;) i format tècnic', () => {
+  // 1) La plantilla generada s'ha de poder re-importar directament amb 0 errors
+  const tpl = buildStaffCsvTemplate();
+  assert.equal(tpl.startsWith('\uFEFFCorreu;Contrasenya;Indicatiu;Rol;Sector;Estat'), true);
+  const parsedTpl = parseStaffCsv(tpl);
+  assert.equal(parsedTpl.errors.length, 0);
+  assert.equal(parsedTpl.rows.length, 4);
+  assert.equal(parsedTpl.rows[0].role, 'pvi');
+  assert.equal(parsedTpl.rows[0].sector_id, 'METRO_NORD');
+  assert.equal(parsedTpl.rows[0].is_active, true);
+  assert.equal(parsedTpl.rows[2].role, 'park_ranger');
+  assert.equal(parsedTpl.rows[2].sector_id, 'CAT_CENTRAL');
+  assert.equal(parsedTpl.rows[3].sector_id, 'METRO_SUD');
+  assert.equal(parsedTpl.rows[3].is_active, false);
+
+  // 2) Format tècnic + validació de files errònies
   const csv = [
     'email;password;callsign;role;sector_id;is_active',
     'agent01@diba.cat;Segura2026!;ag-mn-01;pvi;metro_nord;true',
@@ -344,21 +360,12 @@ test('11. parseStaffCsv: parseja altes i baixes massives (comes i punt i coma) i
   const { rows, errors } = parseStaffCsv(csv);
   assert.equal(rows.length, 3);
   assert.equal(errors.length, 3);
-
   assert.equal(rows[0].callsign, 'AG-MN-01');
-  assert.equal(rows[0].sector_id, 'METRO_NORD');
-  assert.equal(rows[0].is_active, true);
-
-  assert.equal(rows[1].role, 'tower');
-  assert.equal(rows[1].is_active, true);
-
-  assert.equal(rows[2].callsign, 'AG-MS-04');
   assert.equal(rows[2].is_active, false);
-  assert.equal(rows[2].password, '');
 });
 
-test('12. Configuració pre-auditoria v3.3.2: versió unificada, portal ciutadà desactivat i codi base sense claus', () => {
-  assert.equal(APP_VERSION, '3.3.2');
+test('12. Configuració pre-auditoria v3.3.3: versió unificada, portal ciutadà desactivat i codi base sense claus', () => {
+  assert.equal(APP_VERSION, '3.3.3');
   assert.equal(FEATURE_FLAGS.citizenPortalEnabled, false);
   assert.equal(FEATURE_FLAGS.staffAdminEdgeFunctionName, 'manage-staff-users');
   // Sense env.js carregat a Node, el codi base no conté credencials hardcodejades

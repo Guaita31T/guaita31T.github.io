@@ -7,7 +7,7 @@
  * - Filtre de pas baix circular adaptatiu (EMA temporal) blindat contra NaN i divisió per zero.
  * @project Guaita31T
  * @module hardware/compass-hud
- * @version 3.3.2
+ * @version 3.3.3
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).

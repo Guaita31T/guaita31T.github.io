@@ -13,11 +13,12 @@
  *   Supabase Auth admet proveïdors SAML 2.0 / OIDC natius; els comptes SSO es vinculen
  *   directament a `public.profiles` mantenint la mateixa matriu RLS.
  *
- * Desplegament:
- *   supabase functions deploy manage-staff-users
+ * Desplegament (CLI o des de Supabase Dashboard -> Edge Functions -> Via Editor):
+ *   supabase functions deploy manage-staff-users --no-verify-jwt
+ *   (La funció verifica internament el JWT amb sbAdmin.auth.getUser(jwt) i exigeix role='coord'.)
  *
  * @project Guaita31T
- * @version 3.3.2
+ * @version 3.3.3
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -391,6 +392,33 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'RESET_FAILED', message: resetErr.message }, 400);
     }
     return jsonResponse({ ok: true, user_id: targetUserId });
+  }
+
+  // =========================================================================
+  // ACCIÓ 5: Eliminació individual definitiva d'un usuari (auth.users + profiles)
+  // Les visuals (sightings) i l'auditoria (incident_audit_log) es conserven via ON DELETE SET NULL.
+  // =========================================================================
+  if (action === 'delete_user') {
+    const targetUserId = typeof body.user_id === 'string' ? body.user_id.trim() : '';
+    if (!targetUserId) {
+      return jsonResponse({ error: 'INVALID_PARAMS', message: 'Falta l’identificador de l’usuari a eliminar.' }, 400);
+    }
+    if (targetUserId === callerId) {
+      return jsonResponse(
+        { error: 'CANNOT_DELETE_SELF', message: 'No pots eliminar el teu propi compte de Coordinació.' },
+        400
+      );
+    }
+
+    const { error: delAuthErr } = await sbAdmin.auth.admin.deleteUser(targetUserId);
+    if (delAuthErr && !/not found/i.test(delAuthErr.message || '')) {
+      return jsonResponse({ error: 'DELETE_AUTH_FAILED', message: delAuthErr.message }, 400);
+    }
+
+    // Assegura també la neteja a public.profiles per si no hi hagués cascada
+    await sbAdmin.from('profiles').delete().eq('id', targetUserId);
+
+    return jsonResponse({ ok: true, deletedUserId: targetUserId });
   }
 
   return jsonResponse({ error: 'UNKNOWN_ACTION', message: `Acció no suportada: ${action}` }, 400);

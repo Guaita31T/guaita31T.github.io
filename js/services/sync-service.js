@@ -5,7 +5,7 @@
  * - Suporta catàleg dinàmic de torres (`fixed_points`), fusió d'incidents i gestió de personal (`profiles`).
  * @project Guaita31T
  * @module services/sync-service
- * @version 3.3.2
+ * @version 3.3.3
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -271,6 +271,13 @@ class SimulatorAdapter {
     }
     notifyState('profiles_updated');
     return { deactivatedCount };
+  }
+
+  async deleteStaffUser(userId) {
+    state.profiles = state.profiles.filter((p) => p.id !== userId);
+    await offlineStorage.deleteProfile(userId);
+    notifyState('profiles_updated');
+    return { ok: true, deletedUserId: userId };
   }
 
   async applyIncidentLocal(incident, shouldBroadcast = true) {
@@ -720,9 +727,20 @@ class SupabaseAdapter {
       throw new Error('Només Coordinació pot gestionar altes i baixes d’usuaris.');
     }
     const fnName = FEATURE_FLAGS.staffAdminEdgeFunctionName || 'manage-staff-users';
-    const { data, error } = await sb.functions.invoke(fnName, { body });
+    const { data: sessionData } = await sb.auth.getSession();
+    const accessToken = sessionData?.session?.access_token;
+    const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined;
+    const { data, error } = await sb.functions.invoke(fnName, { body, headers });
+
     if (error || data?.error) {
-      const msg = data?.message || error?.message || data?.error || 'Error invocant la funció de personal.';
+      let detailMsg = data?.message || data?.error || '';
+      if (!detailMsg && error?.context && typeof error.context.json === 'function') {
+        try {
+          const errJson = await error.context.json();
+          detailMsg = errJson?.message || errJson?.error || '';
+        } catch {}
+      }
+      const msg = detailMsg || error?.message || 'Error invocant la funció de personal.';
       if (/404|not found|failed to send a request/i.test(msg)) {
         throw new Error(
           `L’Edge Function "${fnName}" encara no està desplegada a Supabase. Desplega supabase/functions/manage-staff-users/index.ts.`
@@ -772,6 +790,18 @@ class SupabaseAdapter {
       roles
     });
     await this.loadProfiles();
+    return res;
+  }
+
+  async deleteStaffUser(userId) {
+    const res = await this.invokeStaffAdmin({
+      action: 'delete_user',
+      user_id: userId
+    });
+    state.profiles = state.profiles.filter((p) => p.id !== userId);
+    await offlineStorage.deleteProfile(userId).catch(() => {});
+    this.profileCallsignCache.delete(userId);
+    notifyState('profiles_updated');
     return res;
   }
 
@@ -1475,6 +1505,12 @@ class DemoSandboxAdapter {
     }
     notifyState('profiles_updated');
     return { deactivatedCount };
+  }
+
+  async deleteStaffUser(userId) {
+    state.profiles = state.profiles.filter((p) => p.id !== userId);
+    notifyState('profiles_updated');
+    return { ok: true, deletedUserId: userId };
   }
 
   async applyIncidentLocal(incident) {

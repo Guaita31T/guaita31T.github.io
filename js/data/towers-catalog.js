@@ -3,7 +3,7 @@
  * (12 xarxa Collserola/AMB + 9 xarxa DIBA en ETRS89 UTM 31T) i opcions de descripció de columna de fum.
  * @project Guaita31T
  * @module data/towers-catalog
- * @version 3.3.2
+ * @version 3.3.3
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -409,36 +409,89 @@ export const SMOKE_CANT_OPTIONS = {
 const VALID_STAFF_CSV_ROLES = new Set(['coord', 'pvi', 'tower', 'park_ranger']);
 const STAFF_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+function stripAccents(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+function normalizeStaffRoleCell(raw) {
+  const s = stripAccents(raw);
+  if (!s) return 'pvi';
+  if (VALID_STAFF_CSV_ROLES.has(s)) return s;
+  if (s.includes('coord') || s.includes('sala')) return 'coord';
+  if (s.includes('torre') || s.includes('guaita')) return 'tower';
+  if (s.includes('guarda') || s.includes('parc') || s.includes('ranger')) return 'park_ranger';
+  if (s.includes('vigilant') || s.includes('agent') || s === 'pvi') return 'pvi';
+  return s;
+}
+
+function normalizeStaffSectorCell(raw) {
+  const s = stripAccents(raw);
+  if (!s) return 'METRO_NORD';
+  const upper = String(raw).trim().toUpperCase();
+  if (SECTORS_CATALOG.some((sec) => sec.id === upper)) return upper;
+  for (const sec of SECTORS_CATALOG) {
+    if (stripAccents(sec.name) === s) return sec.id;
+  }
+  if (s.includes('nord')) return 'METRO_NORD';
+  if (s.includes('sud')) return 'METRO_SUD';
+  if (s.includes('central') || s.includes('catalunya')) return 'CAT_CENTRAL';
+  return upper;
+}
+
 function parseBooleanCell(raw, defaultValue = true) {
   if (raw === null || raw === undefined) return defaultValue;
-  const s = String(raw).trim().toLowerCase();
+  const s = stripAccents(raw);
   if (!s) return defaultValue;
-  if (['false', '0', 'no', 'n', 'baixa', 'inactiu', 'inactiva', 'bloquejat', 'bloquejada'].includes(s)) {
+  if (['false', '0', 'no', 'n', 'baixa', 'inactiu', 'inactiva', 'bloquejat', 'bloquejada', 'desactivat'].includes(s)) {
     return false;
   }
-  if (['true', '1', 'si', 'sí', 's', 'alta', 'actiu', 'activa'].includes(s)) {
+  if (['true', '1', 'si', 's', 'alta', 'actiu', 'activa'].includes(s)) {
     return true;
   }
   return defaultValue;
 }
 
 /**
+ * Genera una plantilla CSV neta per a Excel/LibreOffice (separador `;`, UTF-8 amb BOM,
+ * capçaleres i valors en català llegible).
+ */
+export function buildStaffCsvTemplate() {
+  const rows = [
+    ['Correu', 'Contrasenya', 'Indicatiu', 'Rol', 'Sector', 'Estat'],
+    ['agent01@diba.cat', 'Campanya2026!', 'AG-MN-01', 'Vigilant', 'Metropolità Nord', 'Actiu'],
+    ['torre.obac@diba.cat', 'GuaitaObac26!', 'T-OBAC', 'Torre', 'Metropolità Nord', 'Actiu'],
+    ['guarda01@diba.cat', 'ParcNatural26!', 'GP-01', 'Guarda de Parc', 'Catalunya Central', 'Actiu'],
+    ['agent.baixa@diba.cat', '', 'AG-MS-04', 'Vigilant', 'Metropolità Sud', 'Bloquejat']
+  ];
+  return '\uFEFF' + rows.map((r) => r.join(';')).join('\r\n') + '\r\n';
+}
+
+/**
  * Parseja un CSV d'altes, actualitzacions de torn o baixes massives de personal PVI.
- * Capçaleres admeses: email, password (opcional en actualitzacions/baixes), callsign, role, sector_id, is_active.
+ * Admet tant la plantilla en català (`Correu;Contrasenya;Indicatiu;Rol;Sector;Estat`)
+ * com el format tècnic (`email,password,callsign,role,sector_id,is_active`), amb `;`, `,` o tabuladors.
  */
 export function parseStaffCsv(csvText) {
-  const lines = String(csvText || '')
+  const cleaned = String(csvText || '').replace(/^\uFEFF/, '');
+  const lines = cleaned
     .split(/\r?\n/)
     .map((l) => l.trim())
-    .filter(Boolean);
+    .filter((l) => l && !l.startsWith('#'));
   if (lines.length < 2) return { rows: [], errors: [] };
 
-  const sep = lines[0].includes(';') ? ';' : ',';
-  const headers = lines[0].split(sep).map((h) => h.trim().toLowerCase().replace(/^"|"$/g, ''));
-  const idx = (name) => headers.indexOf(name);
-  const readCol = (cols, name) => {
-    const i = idx(name);
-    return i >= 0 && i < cols.length ? cols[i] : '';
+  const headerLine = lines[0];
+  const sep = headerLine.includes(';') ? ';' : headerLine.includes('\t') ? '\t' : ',';
+  const headers = headerLine.split(sep).map((h) => stripAccents(h.replace(/^"|"$/g, '')));
+  const findCol = (cols, aliases) => {
+    for (const alias of aliases) {
+      const i = headers.indexOf(alias);
+      if (i >= 0 && i < cols.length) return cols[i];
+    }
+    return '';
   };
 
   const rows = [];
@@ -446,12 +499,12 @@ export function parseStaffCsv(csvText) {
 
   for (let i = 1; i < lines.length; i++) {
     const cols = lines[i].split(sep).map((c) => c.trim().replace(/^"|"$/g, ''));
-    const email = (readCol(cols, 'email') || readCol(cols, 'correu')).toLowerCase();
-    const callsign = (readCol(cols, 'callsign') || readCol(cols, 'indicatiu')).toUpperCase();
-    const roleRaw = (readCol(cols, 'role') || readCol(cols, 'rol') || 'pvi').toLowerCase();
-    const sector_id = (readCol(cols, 'sector_id') || readCol(cols, 'sector') || 'METRO_NORD').toUpperCase();
-    const password = readCol(cols, 'password') || readCol(cols, 'contrasenya') || '';
-    const is_active = parseBooleanCell(readCol(cols, 'is_active') || readCol(cols, 'actiu'), true);
+    const email = findCol(cols, ['correu', 'email', 'correu electronic']).toLowerCase();
+    const callsign = findCol(cols, ['indicatiu', 'callsign', 'codi']).toUpperCase();
+    const roleRaw = normalizeStaffRoleCell(findCol(cols, ['rol', 'role', 'perfil']));
+    const sector_id = normalizeStaffSectorCell(findCol(cols, ['sector', 'sector_id']));
+    const password = findCol(cols, ['contrasenya', 'password', 'clau']);
+    const is_active = parseBooleanCell(findCol(cols, ['estat', 'actiu', 'is_active', 'status']), true);
 
     if (!STAFF_EMAIL_RE.test(email)) {
       errors.push({ line: i + 1, email, reason: 'Correu invàlid' });

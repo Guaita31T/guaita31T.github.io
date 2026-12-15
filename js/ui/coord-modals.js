@@ -7,7 +7,7 @@
  * - Control de personal / agents sense SQL (public.profiles)
  * @project Guaita31T
  * @module ui/coord-modals
- * @version 3.3.2
+ * @version 3.3.3
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -38,11 +38,12 @@ import {
   getAllComarques,
   getSectorNameById,
   parseTowersCsv,
-  parseStaffCsv
+  parseStaffCsv,
+  buildStaffCsvTemplate
 } from '../data/towers-catalog.js';
 import { APP_VERSION } from '../config/supabase-config.js';
 
-export { parseTowersCsv, parseStaffCsv };
+export { parseTowersCsv, parseStaffCsv, buildStaffCsvTemplate };
 
 function validateUtm31TInput(utmX, utmY) {
   if (!Number.isFinite(utmX) || !Number.isFinite(utmY)) {
@@ -61,6 +62,7 @@ function validateUtm31TInput(utmX, utmY) {
   return 'Coordenades fora del domini vàlid ETRS89 UTM Fus 31T.';
 }
 import { syncService } from '../services/sync-service.js';
+import { authService } from '../services/auth-service.js';
 import { mapEngine } from '../map/map-engine.js';
 import { showToast } from '../app.js';
 import { escapeHtml, escapeAttr, safeImageSrc } from '../utils/sanitize.js';
@@ -950,27 +952,34 @@ export async function openStaffManagerModal() {
           </div>
         </form>
 
-        <div class="sub-card" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
-          <select id="sm-filter-sector" aria-label="Filtrar comptes per sector" style="max-width:200px;">
-            <option value="ALL" ${sectorFilter === 'ALL' ? 'selected' : ''}>Tots els sectors (${profiles.length})</option>
-            ${SECTORS_CATALOG.map((s) => `<option value="${escapeAttr(s.id)}" ${sectorFilter === s.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
-          </select>
-          <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
-            Importar CSV (altes/baixes)
-            <input id="sm-csv-file" type="file" accept=".csv,text/csv" style="display:none;" />
-          </label>
-          <button id="sm-csv-tpl" type="button" class="btn btn-secondary btn-sm">Plantilla CSV</button>
-          <button id="sm-bulk-deact" type="button" class="btn btn-danger-outline btn-sm" style="margin-left:auto;" ${activeNonCoordCount === 0 ? 'disabled' : ''} title="Bloqueja tots els agents no-coord del filtre actual (canvi de torn o fi de campanya)">
-            Baixa massiva (${activeNonCoordCount})
-          </button>
+        <div class="sub-card" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <select id="sm-filter-sector" aria-label="Filtrar comptes per sector" style="max-width:200px;">
+              <option value="ALL" ${sectorFilter === 'ALL' ? 'selected' : ''}>Tots els sectors (${profiles.length})</option>
+              ${SECTORS_CATALOG.map((s) => `<option value="${escapeAttr(s.id)}" ${sectorFilter === s.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
+            </select>
+            <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
+              Importar CSV (Excel)
+              <input id="sm-csv-file" type="file" accept=".csv,text/csv" style="display:none;" />
+            </label>
+            <button id="sm-csv-tpl" type="button" class="btn btn-secondary btn-sm">Plantilla Excel (CSV)</button>
+            <button id="sm-bulk-deact" type="button" class="btn btn-danger-outline btn-sm" style="margin-left:auto;" ${activeNonCoordCount === 0 ? 'disabled' : ''} title="Bloqueja tots els agents no-coord del filtre actual (canvi de torn o fi de campanya)">
+              Baixa massiva (${activeNonCoordCount})
+            </button>
+          </div>
+          <div style="font-size:0.73rem;color:var(--text-muted);line-height:1.4;">
+            <strong>Plantilla CSV (columnes en català per a Excel):</strong> <code>Correu; Contrasenya; Indicatiu; Rol; Sector; Estat</code> ·
+            Rols: <em>Vigilant, Torre, Guarda de Parc, Coordinació</em> · Estat: <em>Actiu / Bloquejat</em> (deixa Contrasenya buida per actualitzar o bloquejar un usuari existent).
+          </div>
         </div>
 
         <div style="display:flex;flex-direction:column;gap:8px;">
           ${
             visibleProfiles.length
               ? visibleProfiles
-                  .map(
-                    (p) => `
+                  .map((p) => {
+                    const isSelf = Boolean(authService.user?.id && authService.user.id === p.id);
+                    return `
                   <div class="staff-row ${p.is_active ? '' : 'is-inactive'}" data-staff-id="${escapeAttr(p.id)}">
                     <input type="text" class="sm-callsign" value="${escapeAttr(p.callsign)}" aria-label="Indicatiu" title="${p.email ? escapeAttr(p.email) : 'Indicatiu'}" />
                     <select class="sm-role" aria-label="Rol">
@@ -986,9 +995,12 @@ export async function openStaffManagerModal() {
                       <input type="checkbox" class="sm-active" ${p.is_active ? 'checked' : ''} />
                       ${p.is_active ? 'Actiu' : 'Bloquejat'}
                     </label>
-                    <button type="button" class="btn btn-forest btn-sm sm-save">Guardar</button>
-                  </div>`
-                  )
+                    <div class="staff-row-actions">
+                      <button type="button" class="btn btn-forest btn-sm sm-save">Guardar</button>
+                      <button type="button" class="btn btn-danger-outline btn-sm sm-delete" ${isSelf ? 'disabled title="No pots eliminar el teu propi compte"' : 'title="Eliminar definitivament aquest compte"'}>Eliminar</button>
+                    </div>
+                  </div>`;
+                  })
                   .join('')
               : '<p style="font-size:0.84rem;color:var(--text-muted);">No hi ha comptes amb aquest filtre.</p>'
           }
@@ -1036,13 +1048,8 @@ export async function openStaffManagerModal() {
     };
 
     document.getElementById('sm-csv-tpl').onclick = () => {
-      const csv = [
-        'email,password,callsign,role,sector_id,is_active',
-        'agent10@diba.cat,Campanya2026!,AG-MN-10,pvi,METRO_NORD,true',
-        'torre.obac@diba.cat,GuaitaObac26!,T-OBAC,tower,METRO_NORD,true',
-        'agent.antic@diba.cat,,AG-MS-04,pvi,METRO_SUD,false'
-      ].join('\n');
-      downloadFile('guaita31t_plantilla_personal.csv', csv, 'text/csv;charset=utf-8');
+      downloadFile('guaita31t_plantilla_personal.csv', buildStaffCsvTemplate(), 'text/csv;charset=utf-8');
+      showToast('Plantilla CSV per a Excel descarregada (separador ; i columnes en català).');
     };
 
     document.getElementById('sm-csv-file').onchange = async (e) => {
@@ -1086,6 +1093,8 @@ export async function openStaffManagerModal() {
     modal.querySelectorAll('.staff-row').forEach((row) => {
       const id = row.dataset.staffId;
       const saveBtn = row.querySelector('.sm-save');
+      const delBtn = row.querySelector('.sm-delete');
+
       saveBtn.onclick = async () => {
         saveBtn.disabled = true;
         saveBtn.textContent = 'Desant...';
@@ -1106,6 +1115,28 @@ export async function openStaffManagerModal() {
           showToast(`Error desant perfil: ${err.message}`);
         }
       };
+
+      if (delBtn && !delBtn.disabled) {
+        delBtn.onclick = async () => {
+          const callsign = row.querySelector('.sm-callsign').value.trim().toUpperCase() || 'aquest usuari';
+          const ok = confirm(
+            `Vols eliminar definitivament el compte ${callsign}?\n\nL'usuari perdrà l'accés i s'esborrarà de Supabase Auth i del llistat de personal. Les visuals i l'auditoria anteriors es conserven intactes.`
+          );
+          if (!ok) return;
+          delBtn.disabled = true;
+          delBtn.textContent = 'Eliminant...';
+          try {
+            await syncService.deleteStaffUser(id);
+            profiles = profiles.filter((x) => x.id !== id);
+            showToast(`Compte ${callsign} eliminat definitivament.`);
+            renderStaff();
+          } catch (err) {
+            delBtn.disabled = false;
+            delBtn.textContent = 'Eliminar';
+            showToast(`Error eliminant usuari: ${err.message}`);
+          }
+        };
+      }
     });
   };
 
