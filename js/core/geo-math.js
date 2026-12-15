@@ -4,7 +4,7 @@
  * LOO, validació de domini UTM 31T i agrupació adaptativa d'avisos.
  * @project Guaita31T
  * @module core/geo-math
- * @version 3.3.4
+ * @version 3.3.6
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).

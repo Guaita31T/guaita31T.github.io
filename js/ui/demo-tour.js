@@ -4,7 +4,7 @@
  * finestretes explicatives i focus visual (spotlight) sobre cada element de la Sala de Control.
  * @project Guaita31T
  * @module ui/demo-tour
- * @version 3.3.4
+ * @version 3.3.6
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -23,7 +23,7 @@ import { syncService } from '../services/sync-service.js';
 import { mapEngine } from '../map/map-engine.js';
 import { showToast } from '../app.js';
 
-export const DEMO_ACCESS_CODE = 'DIBA2026';
+export const DEMO_ACCESS_CODE = 'DIBA2027';
 
 let tourActive = false;
 let currentStepIdx = 0;
@@ -108,7 +108,7 @@ export function buildDemoScenariosPayload() {
   const incidents = [
     {
       id: inc1Id,
-      code: 'DEMO-2026-0101',
+      code: 'DEMO-2027-0101',
       title: 'Columna Serra de Galliners — Vallès Occ.',
       sectorId: 'METRO_NORD',
       comarca: 'Vallès Occidental',
@@ -120,7 +120,7 @@ export function buildDemoScenariosPayload() {
     },
     {
       id: inc2Id,
-      code: 'DEMO-2026-0102',
+      code: 'DEMO-2027-0102',
       title: 'Avís Preliminar — Corbera / Vallirana',
       sectorId: 'METRO_SUD',
       comarca: 'Baix Llobregat',
@@ -132,7 +132,7 @@ export function buildDemoScenariosPayload() {
     },
     {
       id: inc3Id,
-      code: 'DEMO-2026-0103',
+      code: 'DEMO-2027-0103',
       title: 'Columna Baix Montseny — Prova Outlier',
       sectorId: 'METRO_NORD',
       comarca: 'Vallès Oriental',
@@ -236,7 +236,7 @@ export function buildDemoScenariosPayload() {
       incident_id: inc1Id,
       actor_callsign: 'Sala de Control (Mode Demo)',
       action: 'INCIDENT_CREATED',
-      payload_diff: { code: 'DEMO-2026-0101', status: 'detectat' },
+      payload_diff: { code: 'DEMO-2027-0101', status: 'detectat' },
       created_at: new Date(now - 8 * 60000).toISOString()
     }
   ];
@@ -282,7 +282,7 @@ function getTourSteps() {
       selector: '#coord-inbox-card',
       badge: 'SAFATA INTEL·LIGENT + AVÍS ACÚSTIC',
       title: 'Visuals entrants amb agrupació suggerida en 1 clic',
-      body: 'Quan una torre, un agent o un ciutadà envia una visual nova, entra aquí amb avís acústic bitonal. El motor analitza si el raig apunta cap a algun incident actiu (< 1,5 km i <= 12°) i et proposa directament agrupar-la (com ara T-OBAC cap a DEMO-2026-0101).',
+      body: 'Quan una torre, un agent o un ciutadà envia una visual nova, entra aquí amb avís acústic bitonal. El motor analitza si el raig apunta cap a algun incident actiu (< 1,5 km i <= 12°) i et proposa directament agrupar-la (com ara T-OBAC cap a DEMO-2027-0101).',
       tip: 'També pots crear un incident nou a partir d’una visual o buidar la safata arxivant els descarts a l’auditoria.'
     },
     {
@@ -359,7 +359,7 @@ function getTourSteps() {
       selector: '#coord-detail-main-card',
       badge: 'ESCENARI 2 · TRIANGULACIÓ PRELIMINAR',
       title: 'Com gestionem avisos ciutadans abans de confirmar',
-      body: 'Hem seleccionat automàticament l’incident DEMO-2026-0102 (Corbera / Vallirana), format només per 2 avisos ciutadans pendents. El sistema calcula una Triangulació Preliminar (No Confirmada) en color ambre perquè Sala tingui una orientació immediata sense confondre-la mai amb un focus oficial.',
+      body: 'Hem seleccionat automàticament l’incident DEMO-2027-0102 (Corbera / Vallirana), format només per 2 avisos ciutadans pendents. El sistema calcula una Triangulació Preliminar (No Confirmada) en color ambre perquè Sala tingui una orientació immediata sense confondre-la mai amb un focus oficial.',
       tip: 'Tan bon punt entrin visuals professionals o validis els avisos, l’incident ascendeix automàticament a Oficial.',
       onEnter: () => {
         if (demoScenarioIds.inc2) {
@@ -373,7 +373,7 @@ function getTourSteps() {
       selector: '#coord-sightings-card',
       badge: 'ESCENARI 3 · DETECCIÓ AUTOMÀTICA D’OUTLIERS',
       title: 'Filtre estadístic Leave-One-Out (LOO)',
-      body: 'Ara hem saltat a l’incident DEMO-2026-0103 (Baix Montseny): 2 torres creuen correctament, però la unitat mòbil AG-VO-02 té un error magnètic de +24° per interferència d’un vehicle. L’algoritme LOO la detecta, la marca en vermell com a OUTLIER i l’exclou automàticament del focus!',
+      body: 'Ara hem saltat a l’incident DEMO-2027-0103 (Baix Montseny): 2 torres creuen correctament, però la unitat mòbil AG-VO-02 té un error magnètic de +24° per interferència d’un vehicle. L’algoritme LOO la detecta, la marca en vermell com a OUTLIER i l’exclou automàticament del focus!',
       tip: 'El coordinador manté sempre l’última paraula amb el botó «Forçar inclusió» si calgués.',
       onEnter: () => {
         if (demoScenarioIds.inc3) {
