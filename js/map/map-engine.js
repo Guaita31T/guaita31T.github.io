@@ -4,7 +4,7 @@
  * de distància i rumb UTM, selector de punt al mapa, raigs i el·lipse d'incertesa al 95%.
  * @project Guaita31T
  * @module map/map-engine
- * @version 3.3.7
+ * @version 3.4.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -22,6 +22,7 @@ import {
 import { formatValidationStatus } from '../core/labels.js';
 import { getActiveTowers } from '../core/state.js';
 import { renderOfflineRadar } from './offline-radar.js';
+import { terrain3dEngine } from './terrain-3d.js';
 import { escapeHtml } from '../utils/sanitize.js';
 
 const RAY_LENGTH_M = 28000;
@@ -59,6 +60,9 @@ export class MapEngine {
     this.incidentLayer = null;
     this.measureLayer = null;
     this.radarMode = false;
+    this.mode3d = false;
+    this.map3dContainerId = 'map-3d-canvas';
+    this.onViewModeChange = null;
 
     this.measureActive = false;
     this.measurePoints = [];
@@ -68,10 +72,11 @@ export class MapEngine {
     this.pickCancelCallback = null;
   }
 
-  init(mapContainerId, radarContainerId, cursorHudId = 'map-cursor-utm') {
+  init(mapContainerId, radarContainerId, cursorHudId = 'map-cursor-utm', map3dContainerId = 'map-3d-canvas') {
     this.mapContainerId = mapContainerId;
     this.radarContainerId = radarContainerId;
     this.cursorHudId = cursorHudId;
+    this.map3dContainerId = map3dContainerId;
     if (this.map) {
       this.map.invalidateSize();
       return;
@@ -147,17 +152,36 @@ export class MapEngine {
     this.renderTowers();
   }
 
+  notifyViewMode() {
+    if (typeof this.onViewModeChange === 'function') {
+      this.onViewModeChange({
+        radarMode: this.radarMode,
+        mode3d: this.mode3d,
+        activeBase: this.mode3d ? terrain3dEngine.baseLayerKey : this.activeBase
+      });
+    }
+  }
+
   setBaseLayer(key) {
+    if (this.mode3d) {
+      terrain3dEngine.setBaseLayer(key);
+      this.notifyViewMode();
+      return;
+    }
     if (!this.map || !this.baseLayers[key]) return;
     this.setRadarMode(false);
     Object.values(this.baseLayers).forEach((layer) => this.map.removeLayer(layer));
     this.baseLayers[key].addTo(this.map);
     this.activeBase = key;
+    this.notifyViewMode();
   }
 
   toggleOverlay(key, enabled) {
-    if (!this.map || !this.overlayLayers[key]) return;
     this.overlayState[key] = Boolean(enabled);
+    if (key === 'towers') {
+      terrain3dEngine.setTowersVisible(enabled);
+    }
+    if (!this.map || !this.overlayLayers[key]) return;
     if (enabled) {
       if (!this.map.hasLayer(this.overlayLayers[key])) {
         this.overlayLayers[key].addTo(this.map);
@@ -171,26 +195,76 @@ export class MapEngine {
     return { ...this.overlayState };
   }
 
+  async set3dMode(enabled, incident = null, sightings = []) {
+    const mapEl = document.getElementById(this.mapContainerId);
+    const radarEl = document.getElementById(this.radarContainerId);
+    const map3dEl = document.getElementById(this.map3dContainerId);
+    const hud = document.getElementById(this.cursorHudId);
+    if (!mapEl || !map3dEl) return false;
+
+    if (!enabled) {
+      this.mode3d = false;
+      terrain3dEngine.stopOrbit();
+      map3dEl.classList.add('hidden');
+      if (!this.radarMode) {
+        mapEl.classList.remove('hidden');
+        if (hud) hud.classList.remove('hidden');
+        if (this.map) setTimeout(() => this.map.invalidateSize(), 60);
+      }
+      this.notifyViewMode();
+      return false;
+    }
+
+    this.radarMode = false;
+    this.stopMeasureMode();
+    this.cancelPointPick();
+    this.mode3d = true;
+
+    mapEl.classList.add('hidden');
+    if (radarEl) radarEl.classList.add('hidden');
+    map3dEl.classList.remove('hidden');
+    if (hud) hud.classList.remove('hidden');
+    this.notifyViewMode();
+
+    const ok = await terrain3dEngine.ensureInitialized(this.map3dContainerId, this.cursorHudId, () => {
+      this.set3dMode(false);
+    });
+    if (ok && this.mode3d) {
+      terrain3dEngine.setTowersVisible(this.overlayState.towers !== false);
+      terrain3dEngine.renderIncident(incident, sightings, true);
+      terrain3dEngine.resize();
+    }
+    this.notifyViewMode();
+    return ok;
+  }
+
   setRadarMode(enabled, incident = null, sightings = []) {
+    if (enabled && this.mode3d) {
+      this.mode3d = false;
+      terrain3dEngine.stopOrbit();
+      document.getElementById(this.map3dContainerId)?.classList.add('hidden');
+    }
     this.radarMode = enabled;
     const mapEl = document.getElementById(this.mapContainerId);
     const radarEl = document.getElementById(this.radarContainerId);
     const hud = document.getElementById(this.cursorHudId);
     if (!mapEl || !radarEl) return;
 
-    mapEl.classList.toggle('hidden', enabled);
+    mapEl.classList.toggle('hidden', enabled || this.mode3d);
     radarEl.classList.toggle('hidden', !enabled);
     if (hud) hud.classList.toggle('hidden', enabled);
     if (enabled) {
       renderOfflineRadar(radarEl, incident, sightings);
-    } else if (this.map) {
+    } else if (!this.mode3d && this.map) {
       setTimeout(() => this.map.invalidateSize(), 60);
     }
+    this.notifyViewMode();
   }
 
   /* ---- Selector de punt al mapa (per + Visual Ràdio o Gestor de Torres) ---- */
   startPointPick(onPick, onCancel = null) {
     if (!this.map) return;
+    if (this.mode3d) this.set3dMode(false);
     this.setRadarMode(false);
     this.stopMeasureMode();
     this.pickCallback = onPick;
@@ -212,6 +286,7 @@ export class MapEngine {
       this.stopMeasureMode();
       return false;
     }
+    if (this.mode3d) this.set3dMode(false);
     this.setRadarMode(false);
     this.cancelPointPick();
     this.measureActive = true;
@@ -331,6 +406,7 @@ export class MapEngine {
   }
 
   renderTowers() {
+    if (this.mode3d) terrain3dEngine.renderTowers();
     if (!this.towersLayer) return;
     this.towersLayer.clearLayers();
     const towers = getActiveTowers();
@@ -353,6 +429,9 @@ export class MapEngine {
   renderIncident(incident, sightings, fitBounds = false) {
     if (this.radarMode) {
       renderOfflineRadar(document.getElementById(this.radarContainerId), incident, sightings);
+    }
+    if (this.mode3d) {
+      terrain3dEngine.renderIncident(incident, sightings, fitBounds);
     }
     if (!this.map || !this.incidentLayer) return;
 

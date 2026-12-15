@@ -4,7 +4,7 @@
  * d'ús responsable i enviament) amb pantalla completa de confirmació i accés prioritari al 112.
  * @project Guaita31T
  * @module ui/citizen-view
- * @version 3.3.7
+ * @version 3.4.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).

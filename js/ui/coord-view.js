@@ -5,7 +5,7 @@
  * safata intel·ligent, suggeriment de torres per ràdio, KML/GeoJSON i auditoria forense.
  * @project Guaita31T
  * @module ui/coord-view
- * @version 3.3.7
+ * @version 3.4.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -317,11 +317,13 @@ function buildShell(container) {
           <label class="overlay-chip" title="Parcel·lari del Cadastre"><input type="checkbox" data-overlay="catastro" /> Cadastre</label>
           <label class="overlay-chip" title="Mostrar punts fixos al mapa"><input type="checkbox" data-overlay="towers" checked /> Torres</label>
           <button id="btn-toggle-measure" type="button" class="btn btn-secondary btn-sm" title="Mesurar distància i rumb UTM entre 2 punts">Regle Tàctic</button>
-          <button id="btn-toggle-radar" class="btn btn-amber btn-sm">Radar Offline SVG</button>
+          <button id="btn-toggle-3d" type="button" class="btn btn-forest btn-sm" title="Visualitzar el relleu 3D oficial amb raigs, torres i vista des d'observadors">Vista 3D</button>
+          <button id="btn-toggle-radar" type="button" class="btn btn-amber btn-sm">Radar Offline SVG</button>
         </div>
         <div id="map-pick-hud" class="map-float-hud hidden"></div>
         <div id="map-measure-hud" class="map-float-hud hidden"></div>
         <div id="map-canvas"></div>
+        <div id="map-3d-canvas" class="hidden"></div>
         <div id="map-cursor-utm" class="map-cursor-utm" aria-live="off">ETRS89 31T — Mou el cursor sobre el mapa</div>
         <div id="offline-radar-canvas" class="hidden"></div>
       </div>
@@ -429,7 +431,27 @@ Quedaran arxivades per auditoria i desapareixeran d'aquesta llista.`
     btn.onclick = () => mapEngine.setBaseLayer(btn.dataset.layer);
   });
 
-  document.getElementById('btn-toggle-radar').onclick = () => {
+  const btn3d = document.getElementById('btn-toggle-3d');
+  const btnRadar = document.getElementById('btn-toggle-radar');
+
+  mapEngine.onViewModeChange = ({ radarMode, mode3d }) => {
+    if (btn3d) {
+      btn3d.textContent = mode3d ? 'Vista 2D' : 'Vista 3D';
+      btn3d.classList.toggle('btn-primary', mode3d);
+      btn3d.classList.toggle('btn-forest', !mode3d);
+    }
+    if (btnRadar) {
+      btnRadar.textContent = radarMode ? 'Sortir Radar' : 'Radar Offline SVG';
+    }
+  };
+
+  btn3d.onclick = async () => {
+    const inc = state.incidents.find((i) => i.id === state.selectedIncidentId);
+    const sights = inc ? getIncidentSightings(inc.id) : [];
+    await mapEngine.set3dMode(!mapEngine.mode3d, inc, sights);
+  };
+
+  btnRadar.onclick = () => {
     const inc = state.incidents.find((i) => i.id === state.selectedIncidentId);
     const sights = inc ? getIncidentSightings(inc.id) : [];
     mapEngine.setRadarMode(!mapEngine.radarMode, inc, sights);
@@ -485,7 +507,7 @@ Quedaran arxivades per auditoria i desapareixeran d'aquesta llista.`
     btnMeasure.classList.toggle('btn-secondary', !active);
   };
 
-  mapEngine.init('map-canvas', 'offline-radar-canvas', 'map-cursor-utm');
+  mapEngine.init('map-canvas', 'offline-radar-canvas', 'map-cursor-utm', 'map-3d-canvas');
   initialized = true;
 }
 

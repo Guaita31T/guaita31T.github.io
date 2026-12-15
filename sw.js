@@ -2,15 +2,15 @@
  * @fileoverview Service Worker de Guaita31T: App Shell offline i memòria cau de tessel·les ICGC/OSM.
  * @project Guaita31T
  * @module sw
- * @version 3.3.7
+ * @version 3.4.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
-const SHELL_CACHE = 'guaita31t-shell-v3.3.7';
-const TILES_CACHE = 'guaita31t-tiles-v3.3.7';
-const MAX_TILES_CACHED = 600;
+const SHELL_CACHE = 'guaita31t-shell-v3.4.0';
+const TILES_CACHE = 'guaita31t-tiles-v3.4.0';
+const MAX_TILES_CACHED = 900;
 
 const APP_SHELL_ASSETS = [
   './',
@@ -42,6 +42,7 @@ const APP_SHELL_ASSETS = [
   './js/hardware/compass-hud.js',
   './js/map/map-engine.js',
   './js/map/offline-radar.js',
+  './js/map/terrain-3d.js',
   './js/services/auth-service.js',
   './js/services/audio-alert.js',
   './js/services/pwa-install.js',
@@ -104,7 +105,8 @@ self.addEventListener('fetch', (event) => {
 
   const isMapTile =
     url.hostname.includes('geoserveis.icgc.cat') ||
-    url.hostname.includes('tile.openstreetmap.org');
+    url.hostname.includes('tile.openstreetmap.org') ||
+    url.hostname.includes('elevation-tiles-prod');
 
   if (isMapTile) {
     event.respondWith(

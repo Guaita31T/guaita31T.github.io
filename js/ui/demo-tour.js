@@ -4,7 +4,7 @@
  * finestretes explicatives i focus visual (spotlight) sobre cada element de la Sala de Control.
  * @project Guaita31T
  * @module ui/demo-tour
- * @version 3.3.7
+ * @version 3.4.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -663,6 +663,7 @@ export function activateDemoMode(launchTour = true) {
 export function resetDemoScenarios() {
   if (!state.demoMode) return;
   closeDemoTour();
+  mapEngine.set3dMode(false);
   mapEngine.setRadarMode(false);
   const payload = buildDemoScenariosPayload();
   syncService.reloadDemoSandbox(payload);
@@ -671,6 +672,7 @@ export function resetDemoScenarios() {
 
 export async function exitDemoMode() {
   closeDemoTour();
+  mapEngine.set3dMode(false);
   mapEngine.setRadarMode(false);
   if (!state.demoMode) return;
   state.role = 'coord';

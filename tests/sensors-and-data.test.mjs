@@ -3,7 +3,7 @@
  * i sanejament de catàleg de torres (normalizeTowerRecord, parseTowersCsv).
  * Execució: node --test tests/sensors-and-data.test.mjs
  * @project Guaita31T
- * @version 3.3.7
+ * @version 3.4.0
  */
 
 import test from 'node:test';
@@ -364,8 +364,8 @@ test('11. parseStaffCsv + buildStaffCsvTemplate: suporta plantilla Excel en cata
   assert.equal(rows[2].is_active, false);
 });
 
-test('12. Configuració pre-auditoria v3.3.7: versió unificada, portal ciutadà desactivat i codi base sense claus', () => {
-  assert.equal(APP_VERSION, '3.3.7');
+test('12. Configuració pre-auditoria v3.4.0: versió unificada, portal ciutadà desactivat i codi base sense claus', () => {
+  assert.equal(APP_VERSION, '3.4.0');
   assert.equal(FEATURE_FLAGS.citizenPortalEnabled, false);
   assert.equal(FEATURE_FLAGS.staffAdminEdgeFunctionName, 'manage-staff-users');
   // Sense env.js carregat a Node, el codi base no conté credencials hardcodejades
@@ -430,4 +430,72 @@ test('14. Paginació real (>1000 registres), chunking i finestres de campanya/da
   assert.equal(chunks.length, 3);
   assert.equal(chunks[0].length, 100);
   assert.equal(chunks[2].length, 45);
+});
+
+test('15. Vista 3D Tàctica: generació GeoJSON (cons, raigs, el·lipse, torres) i càmera des de torre (v3.4.0)', async () => {
+  const { buildIncident3dGeoJson, computeTowerLookCamera } = await import('../js/map/terrain-3d.js');
+  const { latLonToUtm31T } = await import('../js/core/geo-math.js');
+
+  const obsLL = { lat: 41.610, lon: 2.010 };
+  const obsUtm = latLonToUtm31T(obsLL.lat, obsLL.lon);
+  const focLL = { lat: 41.540, lon: 2.080 };
+  const focUtm = latLonToUtm31T(focLL.lat, focLL.lon);
+
+  const mockIncident = {
+    id: 'inc-3d-1',
+    title: 'Prova 3D Montserrat',
+    triangulation: {
+      converged: true,
+      isPreliminary: false,
+      lat: focLL.lat,
+      lon: focLL.lon,
+      utmX: focUtm.utmX,
+      utmY: focUtm.utmY,
+      uncertaintyRadiusM: 185,
+      maxCutAngleDeg: 64.5,
+      errorEllipse: { semiMajorM: 210, semiMinorM: 120, angleDeg: 35 }
+    }
+  };
+
+  const mockSightings = [
+    {
+      id: 's-valid',
+      observer_callsign: 'T-OBAC',
+      observer_role: 'tower',
+      origin_lat: obsLL.lat,
+      origin_lon: obsLL.lon,
+      origin_utm_x: obsUtm.utmX,
+      origin_utm_y: obsUtm.utmY,
+      azimuth_grid_deg: 142.5,
+      angular_sigma_deg: 1.5,
+      validation_status: 'validada',
+      is_outlier: false
+    },
+    {
+      id: 's-discarded',
+      observer_callsign: 'DESC-1',
+      observer_role: 'citizen',
+      origin_lat: obsLL.lat,
+      origin_lon: obsLL.lon,
+      origin_utm_x: obsUtm.utmX,
+      origin_utm_y: obsUtm.utmY,
+      azimuth_grid_deg: 90,
+      validation_status: 'descartada'
+    }
+  ];
+
+  const geo = buildIncident3dGeoJson(mockIncident, mockSightings, TOWERS_CATALOG);
+  assert.equal(geo.towers.features.length, TOWERS_CATALOG.length);
+  assert.equal(geo.observers.length, 1);
+  assert.equal(geo.cones.features.length, 1);
+  assert.equal(geo.rays.features.length, 1);
+  assert.equal(geo.ellipse.features.length, 1);
+  assert.ok(geo.focus);
+  assert.equal(geo.focus.isPrelim, false);
+
+  const cam = computeTowerLookCamera(geo.observers[0], geo.focus);
+  assert.ok(cam);
+  assert.equal(cam.pitch, 72);
+  assert.ok(cam.bearing > 120 && cam.bearing < 160);
+  assert.ok(cam.zoom >= 11 && cam.zoom <= 14);
 });
