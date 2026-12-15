@@ -1,4 +1,4 @@
-# Guaita31T (v3.3.3)
+# Guaita31T (v3.3.4)
 
 **Aplicació Web Progressiva (PWA) 100% offline-first per a la triangulació col·laborativa en temps real de columnes de fum i detecció primerenca d'incendis forestals en coordenades oficials ETRS89 UTM Fus 31T (EPSG:25831).**
 
@@ -6,7 +6,7 @@ Dissenyada específicament com a eina operativa interna per al **Programa de Vig
 
 ---
 
-## Arquitectura i Funcionalitats Clau (v3.3.3)
+## Arquitectura i Funcionalitats Clau (v3.3.4)
 
 ### 1. Mode Intern per Defecte i Control d'Accés (RBAC + RLS Endurit)
 * **Eina 100% interna per defecte (`citizenPortalEnabled: false`):** Els usuaris sense sessió veuen una pantalla institucional neta d'accés restringit amb accés prioritari directe al **112** i els portals **Accés Vigilant / Agent** i **Accés Coordinació**. El portal ciutadà (wizard 3 passos + anti-spam + Edge Function) resta disponible com a mòdul opcional activable per configuració (`js/config/env.js`).
@@ -21,7 +21,7 @@ Dissenyada específicament com a eina operativa interna per al **Programa de Vig
 ### 3. Nucli Geodèsic Blindat, Sensors 3D i Offline-First
 * **Nucli matemàtic (`js/core/geo-math.js`):** Projecció Krüger 4t ordre ETRS89 UTM 31T (< 1 mm), validació de domini (`isValidUtm31T` / `isInsideZone31T`), solver IRLS invariant a l'escala amb control de línia base per parells (`short_baseline`), límit oficial 60 km (`too_far`), el·lipse 95% sense doble penalització i filtre iteratiu d'outliers LOO (*stepwise*).
 * **Brúixola 3D i Radar SVG (`compass-hud.js`, `offline-radar.js`):** Quaternions validats, correcció de Nord Vertader a iOS (`webkitCompassHeading` sense doble declinació), filtre circular EMA blindat i Radar Vectorial SVG offline amb motor anti-solapament d'etiquetes (`computeRadarLabelLayout`).
-* **Arrencada en fred 100% offline:** Llibreries Leaflet 1.9.4 i Supabase JS v2 servides localment des de `./vendor/`, perfil autenticat en cau IndexedDB (`cached_auth_profile`) i Service Worker `v3.3.3`.
+* **Arrencada en fred 100% offline:** Llibreries Leaflet 1.9.4 i Supabase JS v2 servides localment des de `./vendor/`, perfil autenticat en cau IndexedDB (`cached_auth_profile`) i Service Worker `v3.3.4`.
 * **Geocodificació oficial sense Nominatim (`geocoder-service.js`):** Consulta primària PostGIS RPC (`public.get_municipi_by_utm31t` sobre `public.municipis` en EPSG:25831) amb fallback automàtic al Geocodificador Invers oficial de l'ICGC.
 * **Seguretat XSS i Immutabilitat Forense:** Mòdul `js/utils/sanitize.js` aplicat a totes les vistes, popups i informes; polítiques RLS endurides (`06_rls_hardening.sql`) amb `sightings` i `incident_audit_log` immutables (sense `DELETE`).
 
@@ -68,17 +68,21 @@ node --test tests/geo-math.test.mjs tests/sensors-and-data.test.mjs
 
 ---
 
-## Registre de Versió `v3.3.3` (Tancament Pre-Auditoria)
+## Registre de Versió `v3.3.4` (Tancament Pre-Auditoria)
 * **Gestió integral de personal sense consola Supabase:** Edge Function `manage-staff-users` (altes individuals, importació massiva CSV d'altes/baixes, baixa massiva per sector i reset de contrasenya) integrada als 3 adaptadors (Supabase, Simulador i Mode Demo) i al modal de Personal.
 * **Desacoblament d'entorn:** Separació de URL/claus a `js/config/env.js` (+ plantilla `js/config/env.example.js` i `.gitignore`).
 * **Mode intern PVI per defecte:** `citizenPortalEnabled: false` per defecte, presentant la pantalla institucional d'accés restringit amb avís directe al 112.
-* **Unificació de versió i neteja UTF-8:** Font única `APP_VERSION = '3.3.3'` importada per tots els serveis i exportadors, totes les capçaleres `@version`, `sw.js` i `README.md` unificats a `3.3.3`, i verificació UTF-8 neta (sense BOM ni *mojibake*) de tots els fitxers.
+* **Unificació de versió i neteja UTF-8:** Font única `APP_VERSION = '3.3.4'` importada per tots els serveis i exportadors, totes les capçaleres `@version`, `sw.js` i `README.md` unificats a `3.3.4`, i verificació UTF-8 neta (sense BOM ni *mojibake*) de tots els fitxers.
 
-### Millores `v3.3.3` (Coherència RPI, Simulador Manual Demo i Animacions Tàctiques)
+### Millores `v3.3.4` (Coherència RPI, Simulador Manual Demo i Animacions Tàctiques)
 * **Unificació legal RPI:** Totes les capçaleres del codi font (`.js`, `.mjs`, `.ts`, `.sql`) i el diàleg *Quant a Guaita31T* (`pwa-install.js`) utilitzen exactament la mateixa declaració jurídica (*«Obra registrada al Registre de la Propietat Intel·lectual (RPI)»*).
 * **Simulació manual de visuals en Mode Demo (`coord-modals.js`, `coord-view.js`, `auth-service.js`):** Nou modal **«+ Simular visual (Agent / Ciutadà)»** a la barra del Mode Demo amb selecció de perfil (Ciutadà pendent, Vigilant/Agent, Torre, Guarda), clic al mapa per situar observador i punt de fum (auto-rumb), apuntament a l'incident actiu i desviació angular configurable per provar el detector d'Outliers LOO; a més, dins el Mode Demo es desbloquegen temporalment les pestanyes **Vigilant / Agent** i **Ciutadà** (sense límit de 60 s) per fer proves reals directament cap a la safata simulada.
 * **Suite d'animacions tàctiques (`css/components.css`, `css/hud.css`, `map-engine.js`, `offline-radar.js`, `confirm-overlay.js`):** Micro-interaccions spring a botons/pills/targetes, modals amb desenfocament i pop-in, toasts amb barra de progrés i sortida fluida, confirmació SVG amb traçat animat del check + ripple, balisa sonar polsant al focus del mapa Leaflet, escombrat radar giratori subtil i pols al Radar Offline SVG, i suport complet a `prefers-reduced-motion`.
 
-### Millores `v3.3.3` (Eliminació individual de personal i Plantilla CSV Excel en català)
+### Millores `v3.3.4` (Eliminació individual de personal i Plantilla CSV Excel en català)
 * **Eliminació individual d'usuaris (`manage-staff-users` + `coord-modals.js` + `sync-service.js`):** Afegida l'acció `delete_user` a l'Edge Function (amb protecció contra auto-eliminació i preservació íntegra de `sightings` i `incident_audit_log`) i el botó **Eliminar** a cada fila del panell de Personal (operatiu en producció, Simulador i Mode Demo).
 * **Plantilla CSV Excel neta en català (`towers-catalog.js`, `coord-modals.js`):** Exportació en UTF-8 amb BOM (`;`) perquè Excel obri directament les 6 columnes alineades (`Correu;Contrasenya;Indicatiu;Rol;Sector;Estat`) amb valors llegibles (*Vigilant*, *Torre*, *Guarda de Parc*, *Metropolità Nord*, *Actiu*, *Bloquejat*) i parser retrocompatible amb el format tècnic.
+
+### Millores `v3.3.4` (Control del Portal Ciutadà des de Coordinació Especial)
+* **Interruptor real en servidor sense tocar Supabase (`supabase/07_app_settings_portal_control.sql`):** Nova taula global `public.app_settings` amb Realtime, columna `is_admin` (Coordinació Especial) a `public.profiles` amb trigger anti-escalada de privilegis, auditoria forense automàtica (`APP_SETTING_CHANGED`) i tancament real de les polítiques RLS anònimes (`sightings_insert_citizen_anon`, `photos_upload_citizen_folder`) i de l'Edge Function `submit-citizen-sighting`.
+* **Disseny asimètric de seguretat (`coord-modals.js`, `coord-view.js`):** Per **activar** el portal ciutadà, un Coordinador Especial ha de revisar l'avís de seguretat (112, falses alarmes, moderació, protecció anti-abús), marcar les 3 caselles de responsabilitat, escriure un motiu operatiu i teclejar la frase exacta `ACTIVAR PORTAL CIUTADA`. Per **tancar-lo**, disposa d'un botó immediat d'1 clic que torna tota la plataforma a mode intern a l'instant.

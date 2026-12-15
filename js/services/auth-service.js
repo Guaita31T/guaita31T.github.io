@@ -3,14 +3,14 @@
  * Vigilant / Agent), amb compte individual per agent i neteja segura en tancar sessió.
  * @project Guaita31T
  * @module services/auth-service
- * @version 3.3.3
+ * @version 3.3.4
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
 import { SUPABASE_CONFIG, FEATURE_FLAGS, hasSupabaseCredentials } from '../config/supabase-config.js';
-import { state, notifyState } from '../core/state.js';
+import { state, notifyState, isCitizenPortalActive } from '../core/state.js';
 import { offlineStorage } from './storage-offline.js';
 
 let client = null;
@@ -104,15 +104,27 @@ export const authService = {
     }
 
     try {
-      const { data, error } = await sb
+      let { data, error } = await sb
         .from('profiles')
-        .select('id, callsign, role, sector_id, default_tower_id, is_active')
+        .select('id, callsign, role, sector_id, default_tower_id, is_active, is_admin')
         .eq('id', this.user.id)
         .single();
 
+      // Compatibilitat automàtica si encara no s'ha executat 07_app_settings_portal_control.sql
+      if (error && /is_admin/i.test(error.message || '')) {
+        const fb = await sb
+          .from('profiles')
+          .select('id, callsign, role, sector_id, default_tower_id, is_active')
+          .eq('id', this.user.id)
+          .single();
+        data = fb.data ? { ...fb.data, is_admin: false } : null;
+        error = fb.error;
+      }
+
       if (!error && data) {
-        await offlineStorage.saveMeta('cached_auth_profile', data).catch(() => {});
-        return this.applyProfileToState(data);
+        const normalized = { ...data, is_admin: Boolean(data.is_admin) };
+        await offlineStorage.saveMeta('cached_auth_profile', normalized).catch(() => {});
+        return this.applyProfileToState(normalized);
       }
     } catch (err) {
       console.warn('[Auth] Perfil no accessible per xarxa, usant cau local:', err?.message || err);
@@ -188,8 +200,16 @@ export const authService = {
     return Boolean(this.profile && this.profile.is_active && this.profile.role === 'coord');
   },
 
+  isSpecialCoordinator(syncMode = 'supabase') {
+    if (state.demoMode || syncMode === 'simulator') return true;
+    return Boolean(this.isCoordinator() && this.profile?.is_admin === true);
+  },
+
   getRoleDisplayName() {
-    if (!this.profile) return FEATURE_FLAGS.citizenPortalEnabled ? 'Ciutadà' : 'No autenticat';
+    if (!this.profile) return isCitizenPortalActive() ? 'Ciutadà' : 'No autenticat';
+    if (this.profile.role === 'coord' && this.profile.is_admin) {
+      return 'Coordinació Especial';
+    }
     const map = {
       coord: 'Coordinació',
       pvi: 'Vigilant / Agent',
@@ -200,19 +220,21 @@ export const authService = {
   },
 
   getAllowedViews(syncMode) {
+    const portalOpen = isCitizenPortalActive();
     if (state.demoMode) return ['coord', 'field', 'citizen'];
-    if (syncMode === 'simulator') return FEATURE_FLAGS.citizenPortalEnabled ? ['coord', 'field', 'citizen'] : ['coord', 'field'];
+    if (syncMode === 'simulator') return portalOpen ? ['coord', 'field', 'citizen'] : ['coord', 'field'];
     if (!this.isAuthenticatedStaff()) {
-      return FEATURE_FLAGS.citizenPortalEnabled ? ['citizen'] : ['restricted'];
+      return portalOpen ? ['citizen'] : ['restricted'];
     }
     if (this.isCoordinator()) return ['coord'];
     return ['field'];
   },
 
   getDefaultView(syncMode) {
+    const portalOpen = isCitizenPortalActive();
     if (syncMode === 'simulator') return 'coord';
     if (!this.isAuthenticatedStaff()) {
-      return FEATURE_FLAGS.citizenPortalEnabled ? 'citizen' : 'restricted';
+      return portalOpen ? 'citizen' : 'restricted';
     }
     if (this.isCoordinator()) return 'coord';
     return 'field';

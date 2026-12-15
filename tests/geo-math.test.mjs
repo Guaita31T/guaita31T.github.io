@@ -2,7 +2,7 @@
  * @fileoverview Suite de tests unitaris del nucli geodèsic i de triangulació (js/core/geo-math.js).
  * Execució: node --test tests/geo-math.test.mjs
  * @project Guaita31T
- * @version 3.3.3
+ * @version 3.3.4
  */
 
 import test from 'node:test';

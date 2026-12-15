@@ -3,7 +3,7 @@
  * accés diferenciat Coordinació vs Vigilant / Agent, Mode Dia/Nit, avís acústic i offline.
  * @project Guaita31T
  * @module app
- * @version 3.3.3
+ * @version 3.3.4
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -243,7 +243,11 @@ async function bootstrap() {
   });
 
   subscribeState((_st, reason) => {
-    if (reason === 'auth_signed_in' || reason === 'auth_signed_out') {
+    if (
+      reason === 'auth_signed_in' ||
+      reason === 'auth_signed_out' ||
+      (reason === 'app_settings_updated' && !authService.isAuthenticatedStaff())
+    ) {
       state.role = authService.getDefaultView(syncService.mode);
     }
     renderActiveView();

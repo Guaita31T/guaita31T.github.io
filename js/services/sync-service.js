@@ -5,7 +5,7 @@
  * - Suporta catàleg dinàmic de torres (`fixed_points`), fusió d'incidents i gestió de personal (`profiles`).
  * @project Guaita31T
  * @module services/sync-service
- * @version 3.3.3
+ * @version 3.3.4
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -28,7 +28,7 @@ import { audioAlert } from './audio-alert.js';
 const CHANNEL_NAME = 'guaita31t_realtime_bus';
 
 const DEMO_PROFILES = [
-  { id: 'sim-coord-1', callsign: 'COORD-DIBA', role: 'coord', sector_id: 'METRO_NORD', default_tower_id: null, is_active: true },
+  { id: 'sim-coord-1', callsign: 'COORD-DIBA', role: 'coord', sector_id: 'METRO_NORD', default_tower_id: null, is_active: true, is_admin: true },
   { id: 'sim-pvi-1', callsign: 'AG-MN-01', role: 'pvi', sector_id: 'METRO_NORD', default_tower_id: null, is_active: true },
   { id: 'sim-pvi-2', callsign: 'AG-MS-02', role: 'pvi', sector_id: 'METRO_SUD', default_tower_id: null, is_active: true },
   { id: 'sim-tower-1', callsign: 'T-OBAC', role: 'tower', sector_id: 'METRO_NORD', default_tower_id: 't-obac', is_active: true },
@@ -108,6 +108,10 @@ class SimulatorAdapter {
     state.offlineQueueCount = outbox.length;
     if (savedTheme) state.theme = savedTheme;
     if (savedDecl != null) state.declinationDeg = Number(savedDecl);
+    const savedSettings = await offlineStorage.getMeta('app_settings');
+    if (savedSettings && typeof savedSettings === 'object') {
+      state.appSettings = { ...state.appSettings, ...savedSettings, source: 'simulator' };
+    }
     if (!state.selectedIncidentId && state.incidents.length > 0) {
       state.selectedIncidentId = state.incidents[0].id;
     }
@@ -278,6 +282,42 @@ class SimulatorAdapter {
     await offlineStorage.deleteProfile(userId);
     notifyState('profiles_updated');
     return { ok: true, deletedUserId: userId };
+  }
+
+  async loadAppSettings() {
+    const saved = await offlineStorage.getMeta('app_settings');
+    if (saved && typeof saved === 'object') {
+      state.appSettings = { ...state.appSettings, ...saved, source: 'simulator' };
+    }
+    return state.appSettings;
+  }
+
+  async setCitizenPortalEnabled({ enabled, reason = '' }) {
+    const prev = Boolean(state.appSettings?.citizenPortalEnabled);
+    const next = Boolean(enabled);
+    const nowIso = new Date().toISOString();
+    state.appSettings = {
+      citizenPortalEnabled: next,
+      updatedReason: String(reason || '').trim(),
+      updatedByCallsign: 'COORD-DIBA (Simulador)',
+      updatedAt: nowIso,
+      source: 'simulator'
+    };
+    await offlineStorage.saveMeta('app_settings', state.appSettings);
+    await this.recordAudit(null, null, 'APP_SETTING_CHANGED', {
+      setting: 'citizen_portal_enabled',
+      from: prev,
+      to: next,
+      reason: state.appSettings.updatedReason,
+      actor_callsign: state.appSettings.updatedByCallsign
+    });
+    notifyState('app_settings_updated');
+    return state.appSettings;
+  }
+
+  async getSystemAuditLog(limit = 6) {
+    const rows = await offlineStorage.getAuditEntriesByIncident(null);
+    return rows.filter((e) => e.action === 'APP_SETTING_CHANGED').slice(0, limit);
   }
 
   async applyIncidentLocal(incident, shouldBroadcast = true) {
@@ -678,13 +718,22 @@ class SupabaseAdapter {
     if (!sb || !navigator.onLine || !authService.isCoordinator()) {
       return state.profiles;
     }
-    const { data, error } = await sb
+    let { data, error } = await sb
       .from('profiles')
-      .select('id, callsign, role, sector_id, default_tower_id, is_active, updated_at')
+      .select('id, callsign, role, sector_id, default_tower_id, is_active, is_admin, updated_at')
       .order('role', { ascending: true })
       .order('callsign', { ascending: true });
+    if (error && /is_admin/i.test(error.message || '')) {
+      const fb = await sb
+        .from('profiles')
+        .select('id, callsign, role, sector_id, default_tower_id, is_active, updated_at')
+        .order('role', { ascending: true })
+        .order('callsign', { ascending: true });
+      data = (fb.data || []).map((r) => ({ ...r, is_admin: false }));
+      error = fb.error;
+    }
     if (error) throw error;
-    state.profiles = data || [];
+    state.profiles = (data || []).map((r) => ({ ...r, is_admin: Boolean(r.is_admin) }));
     for (const p of state.profiles) {
       this.profileCallsignCache.set(p.id, p.callsign);
     }
@@ -697,19 +746,37 @@ class SupabaseAdapter {
     if (!sb || !navigator.onLine || !authService.isCoordinator()) {
       throw new Error('Cal connexió i rol de Coordinació per gestionar el personal.');
     }
-    const { data, error } = await sb
+    const updatePayload = {
+      callsign: profilePatch.callsign,
+      role: profilePatch.role,
+      sector_id: profilePatch.sector_id,
+      default_tower_id: profilePatch.default_tower_id || null,
+      is_active: Boolean(profilePatch.is_active)
+    };
+    if (authService.isSpecialCoordinator() && typeof profilePatch.is_admin === 'boolean') {
+      updatePayload.is_admin = profilePatch.role === 'coord' ? profilePatch.is_admin : false;
+    }
+
+    let { data, error } = await sb
       .from('profiles')
-      .update({
-        callsign: profilePatch.callsign,
-        role: profilePatch.role,
-        sector_id: profilePatch.sector_id,
-        default_tower_id: profilePatch.default_tower_id || null,
-        is_active: Boolean(profilePatch.is_active)
-      })
+      .update(updatePayload)
       .eq('id', profilePatch.id)
-      .select('id, callsign, role, sector_id, default_tower_id, is_active, updated_at')
+      .select('id, callsign, role, sector_id, default_tower_id, is_active, is_admin, updated_at')
       .single();
+
+    if (error && /is_admin/i.test(error.message || '')) {
+      delete updatePayload.is_admin;
+      const fb = await sb
+        .from('profiles')
+        .update(updatePayload)
+        .eq('id', profilePatch.id)
+        .select('id, callsign, role, sector_id, default_tower_id, is_active, updated_at')
+        .single();
+      data = fb.data ? { ...fb.data, is_admin: false } : null;
+      error = fb.error;
+    }
     if (error) throw error;
+    data = { ...data, is_admin: Boolean(data.is_admin) };
 
     const idx = state.profiles.findIndex((p) => p.id === data.id);
     if (idx >= 0) state.profiles[idx] = data;
@@ -805,6 +872,102 @@ class SupabaseAdapter {
     return res;
   }
 
+  async loadAppSettings() {
+    const sb = getSupabaseClient();
+    if (navigator.onLine && sb) {
+      try {
+        const { data, error } = await sb
+          .from('app_settings')
+          .select('citizen_portal_enabled, updated_reason, updated_by_callsign, updated_at')
+          .eq('id', 1)
+          .maybeSingle();
+
+        if (!error && data) {
+          state.appSettings = {
+            citizenPortalEnabled: Boolean(data.citizen_portal_enabled),
+            updatedReason: data.updated_reason || '',
+            updatedByCallsign: data.updated_by_callsign || '',
+            updatedAt: data.updated_at || null,
+            source: 'supabase'
+          };
+          await offlineStorage.saveMeta('app_settings', state.appSettings).catch(() => {});
+          notifyState('app_settings_updated');
+          return state.appSettings;
+        }
+      } catch (err) {
+        console.warn('[AppSettings] No accessible per xarxa, usant cau local:', err?.message || err);
+      }
+    }
+
+    const cached = await offlineStorage.getMeta('app_settings').catch(() => null);
+    if (cached && typeof cached === 'object') {
+      state.appSettings = { ...state.appSettings, ...cached, source: 'cache' };
+    }
+    return state.appSettings;
+  }
+
+  async setCitizenPortalEnabled({ enabled, reason = '' }) {
+    const sb = getSupabaseClient();
+    if (!navigator.onLine) {
+      throw new Error('Cal connexió a Internet per modificar l’estat del Portal Ciutadà.');
+    }
+    if (!sb || !authService.isSpecialCoordinator()) {
+      throw new Error('Només Coordinació Especial pot activar o desactivar el Portal Ciutadà.');
+    }
+
+    const cleanReason = String(reason || '').trim();
+    const { data, error } = await sb
+      .from('app_settings')
+      .update({
+        citizen_portal_enabled: Boolean(enabled),
+        updated_reason: cleanReason,
+        updated_by: authService.user?.id || null,
+        updated_by_callsign: authService.profile?.callsign || 'Coordinació Especial'
+      })
+      .eq('id', 1)
+      .select('citizen_portal_enabled, updated_reason, updated_by_callsign, updated_at')
+      .single();
+
+    if (error) {
+      if (/relation.*app_settings.*does not exist|could not find the table/i.test(error.message || '')) {
+        throw new Error(
+          'Executa primer l’script supabase/07_app_settings_portal_control.sql al SQL Editor de Supabase.'
+        );
+      }
+      throw error;
+    }
+
+    state.appSettings = {
+      citizenPortalEnabled: Boolean(data.citizen_portal_enabled),
+      updatedReason: data.updated_reason || cleanReason,
+      updatedByCallsign: data.updated_by_callsign || authService.profile?.callsign || '',
+      updatedAt: data.updated_at || new Date().toISOString(),
+      source: 'supabase'
+    };
+    await offlineStorage.saveMeta('app_settings', state.appSettings).catch(() => {});
+    notifyState('app_settings_updated');
+    return state.appSettings;
+  }
+
+  async getSystemAuditLog(limit = 6) {
+    const sb = getSupabaseClient();
+    if (!sb || !navigator.onLine || !authService.isCoordinator()) return [];
+    const { data, error } = await sb
+      .from('incident_audit_log')
+      .select('*')
+      .eq('action', 'APP_SETTING_CHANGED')
+      .order('created_at', { ascending: false })
+      .limit(limit);
+    if (error || !data) return [];
+    return data.map((row) => ({
+      ...row,
+      actor_callsign:
+        row.payload_diff?.actor_callsign ||
+        (row.actor_id ? this.profileCallsignCache.get(row.actor_id) : null) ||
+        'Coordinació Especial'
+    }));
+  }
+
   async bootstrap() {
     const [savedTheme, savedDecl, outbox] = await Promise.all([
       offlineStorage.getMeta('theme'),
@@ -816,7 +979,7 @@ class SupabaseAdapter {
     state.offlineQueueCount = outbox.length;
 
     await authService.init();
-    await this.loadTowers();
+    await Promise.all([this.loadAppSettings(), this.loadTowers()]);
 
     if (!authService.isAuthenticatedStaff()) {
       state.incidents = [];
@@ -930,6 +1093,18 @@ class SupabaseAdapter {
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'fixed_points' }, async () => {
         await this.loadTowers();
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'app_settings' }, async (payload) => {
+        if (!payload.new) return;
+        state.appSettings = {
+          citizenPortalEnabled: Boolean(payload.new.citizen_portal_enabled),
+          updatedReason: payload.new.updated_reason || '',
+          updatedByCallsign: payload.new.updated_by_callsign || '',
+          updatedAt: payload.new.updated_at || null,
+          source: 'supabase'
+        };
+        await offlineStorage.saveMeta('app_settings', state.appSettings).catch(() => {});
+        notifyState('app_settings_updated');
       })
       .subscribe();
   }
@@ -1325,6 +1500,7 @@ class DemoSandboxAdapter {
         sightings: structuredClone(state.sightings),
         towers: structuredClone(state.towers),
         profiles: structuredClone(state.profiles),
+        appSettings: structuredClone(state.appSettings),
         selectedIncidentId: state.selectedIncidentId,
         activeSectorFilter: state.activeSectorFilter,
         activeComarcaFilter: state.activeComarcaFilter,
@@ -1365,6 +1541,7 @@ class DemoSandboxAdapter {
       state.sightings = this.snapshot.sightings;
       state.towers = this.snapshot.towers;
       state.profiles = this.snapshot.profiles;
+      if (this.snapshot.appSettings) state.appSettings = this.snapshot.appSettings;
       state.selectedIncidentId = this.snapshot.selectedIncidentId;
       state.activeSectorFilter = this.snapshot.activeSectorFilter;
       state.activeComarcaFilter = this.snapshot.activeComarcaFilter;
@@ -1511,6 +1688,44 @@ class DemoSandboxAdapter {
     state.profiles = state.profiles.filter((p) => p.id !== userId);
     notifyState('profiles_updated');
     return { ok: true, deletedUserId: userId };
+  }
+
+  async loadAppSettings() {
+    return state.appSettings;
+  }
+
+  async setCitizenPortalEnabled({ enabled, reason = '' }) {
+    const prev = Boolean(state.appSettings?.citizenPortalEnabled);
+    const next = Boolean(enabled);
+    const nowIso = new Date().toISOString();
+    state.appSettings = {
+      citizenPortalEnabled: next,
+      updatedReason: String(reason || '').trim(),
+      updatedByCallsign: 'COORD-DIBA (Mode Demo)',
+      updatedAt: nowIso,
+      source: 'demo'
+    };
+    this.auditLog.unshift({
+      id: `demo-audit-${Date.now()}`,
+      incident_id: null,
+      sighting_id: null,
+      actor_callsign: 'COORD-DIBA (Mode Demo)',
+      action: 'APP_SETTING_CHANGED',
+      payload_diff: {
+        setting: 'citizen_portal_enabled',
+        from: prev,
+        to: next,
+        reason: state.appSettings.updatedReason,
+        actor_callsign: 'COORD-DIBA (Mode Demo)'
+      },
+      created_at: nowIso
+    });
+    notifyState('app_settings_updated');
+    return state.appSettings;
+  }
+
+  async getSystemAuditLog(limit = 6) {
+    return this.auditLog.filter((e) => e.action === 'APP_SETTING_CHANGED').slice(0, limit);
   }
 
   async applyIncidentLocal(incident) {

@@ -18,7 +18,7 @@
  *   (La funció verifica internament el JWT amb sbAdmin.auth.getUser(jwt) i exigeix role='coord'.)
  *
  * @project Guaita31T
- * @version 3.3.3
+ * @version 3.3.4
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -102,11 +102,26 @@ Deno.serve(async (req: Request) => {
   }
   const callerId = userData.user.id;
 
-  const { data: callerProfile, error: profErr } = await sbAdmin
+  let callerProfile: { id: string; role: string; is_active: boolean; callsign: string; is_admin?: boolean } | null = null;
+  let profErr: { message?: string } | null = null;
+  const profRes = await sbAdmin
     .from('profiles')
-    .select('id, role, is_active, callsign')
+    .select('id, role, is_active, callsign, is_admin')
     .eq('id', callerId)
     .single();
+
+  if (profRes.error && /is_admin/i.test(profRes.error.message || '')) {
+    const fallbackRes = await sbAdmin
+      .from('profiles')
+      .select('id, role, is_active, callsign')
+      .eq('id', callerId)
+      .single();
+    callerProfile = fallbackRes.data ? { ...fallbackRes.data, is_admin: false } : null;
+    profErr = fallbackRes.error;
+  } else {
+    callerProfile = profRes.data;
+    profErr = profRes.error;
+  }
 
   if (profErr || !callerProfile || !callerProfile.is_active || callerProfile.role !== 'coord') {
     return jsonResponse(
@@ -114,6 +129,7 @@ Deno.serve(async (req: Request) => {
       403
     );
   }
+  const callerIsSpecial = Boolean(callerProfile.is_admin);
 
   let body: Record<string, unknown>;
   try {
@@ -408,6 +424,20 @@ Deno.serve(async (req: Request) => {
         { error: 'CANNOT_DELETE_SELF', message: 'No pots eliminar el teu propi compte de Coordinació.' },
         400
       );
+    }
+
+    if (!callerIsSpecial) {
+      const { data: targetProf } = await sbAdmin
+        .from('profiles')
+        .select('is_admin')
+        .eq('id', targetUserId)
+        .maybeSingle();
+      if (targetProf?.is_admin) {
+        return jsonResponse(
+          { error: 'FORBIDDEN_TARGET_ADMIN', message: 'Només Coordinació Especial pot eliminar un compte de Coordinació Especial.' },
+          403
+        );
+      }
     }
 
     const { error: delAuthErr } = await sbAdmin.auth.admin.deleteUser(targetUserId);

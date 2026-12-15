@@ -2,7 +2,7 @@
  * @fileoverview Motor lleuger d'internacionalització (i18n) amb càrrega de diccionaris JSON.
  * @project Guaita31T
  * @module core/i18n
- * @version 3.3.3
+ * @version 3.3.4
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).

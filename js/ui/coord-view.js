@@ -5,7 +5,7 @@
  * safata intel·ligent, suggeriment de torres per ràdio, KML/GeoJSON i auditoria forense.
  * @project Guaita31T
  * @module ui/coord-view
- * @version 3.3.3
+ * @version 3.3.4
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -19,7 +19,8 @@ import {
   getUnassignedSightings,
   getArchivedDiscardedSightings,
   getActiveTowers,
-  notifyState
+  notifyState,
+  isCitizenPortalActive
 } from '../core/state.js';
 import {
   formatUtm31T,
@@ -46,7 +47,8 @@ import {
   openStatsModal,
   openStaffManagerModal,
   openDiscardedArchiveModal,
-  openDemoSightingModal
+  openDemoSightingModal,
+  openCitizenPortalModal
 } from './coord-modals.js';
 import {
   openDemoCodeModal,
@@ -110,6 +112,8 @@ function formatAuditEntry(entry) {
     summary = `Fusió d'incident duplicat (${d.source_code || ''}, ${d.moved_sightings ?? 0} visuals traslladades)`;
   } else if (entry.action === 'SIGHTING_RECEIVED') {
     summary = `Visual rebuda (${d.callsign || 'Unitat'} · ${d.azimuth_grid_deg ?? '—'}°)`;
+  } else if (entry.action === 'APP_SETTING_CHANGED') {
+    summary = `Portal Ciutadà ${d.to ? 'ACTIVAT (Públic)' : 'TANCAT (Intern)'}${d.reason ? ` — ${d.reason}` : ''}`;
   }
 
   return `
@@ -234,6 +238,10 @@ function buildShell(container) {
             <button id="btn-tool-stats" type="button" class="btn btn-secondary btn-sm" title="KPIs i estadístiques de campanya">Estadístiques</button>
             <button id="btn-tool-staff" type="button" class="btn btn-secondary btn-sm" title="Gestionar usuaris i sectors sense SQL">Personal</button>
           </div>
+          <button id="btn-tool-citizen-portal" type="button" class="btn btn-secondary btn-sm portal-status-btn" style="width:100%;margin-top:6px;" title="Control del canal públic ciutadà (Coordinació Especial)">
+            <span class="portal-dot" aria-hidden="true"></span>
+            <span id="portal-btn-label">Portal Ciutadà: TANCAT (Intern)</span>
+          </button>
           <button id="btn-tool-demo" type="button" class="btn btn-amber btn-sm" style="width:100%;margin-top:6px;" title="Activar Mode Demo guiat pas a pas mitjançant codi">Mode Demo (Tutorial)</button>
         </div>
 
@@ -398,6 +406,7 @@ Quedaran arxivades per auditoria i desapareixeran d'aquesta llista.`
   document.getElementById('btn-tool-towers').onclick = () => openTowersManagerModal();
   document.getElementById('btn-tool-stats').onclick = () => openStatsModal(state.activeSectorFilter);
   document.getElementById('btn-tool-staff').onclick = () => openStaffManagerModal();
+  document.getElementById('btn-tool-citizen-portal').onclick = () => openCitizenPortalModal();
   document.getElementById('btn-tool-demo').onclick = () => openDemoCodeModal();
   document.getElementById('btn-open-discarded-archive').onclick = () => openDiscardedArchiveModal();
   document.getElementById('btn-demo-sim-sight').onclick = () => openDemoSightingModal();
@@ -476,6 +485,18 @@ export function renderCoordView() {
   const demoBtn = document.getElementById('btn-tool-demo');
   if (demoBtn) {
     demoBtn.textContent = state.demoMode ? 'Obrir Tutorial Demo' : 'Mode Demo (Tutorial)';
+  }
+
+  const portalBtn = document.getElementById('btn-tool-citizen-portal');
+  const portalLbl = document.getElementById('portal-btn-label');
+  if (portalBtn && portalLbl) {
+    const portalOpen = isCitizenPortalActive();
+    const isSpecial = authService.isSpecialCoordinator(syncService.mode);
+    portalBtn.classList.toggle('is-open', portalOpen);
+    portalBtn.classList.toggle('is-locked', !isSpecial);
+    portalLbl.textContent = portalOpen
+      ? `Portal Ciutadà: OBERT (Públic)${isSpecial ? '' : ' · Només lectura'}`
+      : `Portal Ciutadà: TANCAT (Intern)${isSpecial ? '' : ' · Només lectura'}`;
   }
 
   // Comptadors Actius / Tots / Arxivats

@@ -4,7 +4,7 @@
  * i enviament directe a la safata d'entrada de Sala de Control (l'agrupació la fa Coordinació).
  * @project Guaita31T
  * @module ui/field-view
- * @version 3.3.3
+ * @version 3.3.4
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).

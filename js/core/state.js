@@ -3,7 +3,7 @@
  * perfils de personal, filtres territorials, alertes acústiques i càlcul determinista.
  * @project Guaita31T
  * @module core/state
- * @version 3.3.3
+ * @version 3.3.4
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -11,6 +11,7 @@
 
 import { DEFAULT_DECLINATION_DEG, resolveIncidentTriangulation } from './geo-math.js';
 import { TOWERS_CATALOG } from '../data/towers-catalog.js';
+import { FEATURE_FLAGS } from '../config/supabase-config.js';
 
 const listeners = new Set();
 
@@ -32,6 +33,13 @@ export const state = {
   towers: TOWERS_CATALOG.map((t) => ({ ...t })),
   profiles: [],
   offlineQueueCount: 0,
+  appSettings: {
+    citizenPortalEnabled: Boolean(FEATURE_FLAGS.citizenPortalEnabled),
+    updatedReason: '',
+    updatedByCallsign: '',
+    updatedAt: null,
+    source: 'env'
+  },
   fieldProfile: {
     callsign: 'AG-MN-01',
     observerRole: 'pvi',
@@ -39,6 +47,10 @@ export const state = {
     sectorId: 'METRO_NORD'
   }
 };
+
+export function isCitizenPortalActive() {
+  return Boolean(state.appSettings?.citizenPortalEnabled);
+}
 
 export function subscribeState(fn) {
   listeners.add(fn);

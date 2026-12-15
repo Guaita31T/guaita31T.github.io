@@ -1510,6 +1510,88 @@ input, select, textarea {
   color: var(--forest-green);
 }
 
+/* Control del Portal Ciutadà (Coordinació Especial · v3.3.4) */
+.portal-status-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-weight: 800;
+}
+.portal-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--forest-green);
+  flex-shrink: 0;
+}
+.portal-status-btn.is-open {
+  background: var(--danger-soft, rgba(200, 16, 46, 0.1));
+  border-color: var(--brand-red);
+  color: var(--brand-red);
+}
+.portal-status-btn.is-open .portal-dot {
+  background: var(--brand-red);
+  animation: hudWarnPulse 1.6s ease-in-out infinite;
+}
+.portal-status-btn.is-locked {
+  opacity: 0.78;
+}
+
+.portal-warning-box {
+  background: rgba(200, 16, 46, 0.06);
+  border: 2px solid var(--brand-red);
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.portal-warning-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.portal-warning-head strong {
+  font-size: 0.94rem;
+  color: var(--brand-red);
+}
+.portal-warning-badge {
+  align-self: flex-start;
+  background: var(--brand-red);
+  color: #FFFFFF;
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+.portal-risk-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.79rem;
+  line-height: 1.42;
+  color: var(--text);
+}
+.portal-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.portal-shutdown-box {
+  background: var(--forest-green-soft);
+  border: 2px solid var(--forest-green);
+  border-radius: 12px;
+  padding: 14px;
+}
+
 /* Accessibilitat: respecta preferència del sistema per reduir moviment */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

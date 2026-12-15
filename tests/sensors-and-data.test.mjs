@@ -3,7 +3,7 @@
  * i sanejament de catàleg de torres (normalizeTowerRecord, parseTowersCsv).
  * Execució: node --test tests/sensors-and-data.test.mjs
  * @project Guaita31T
- * @version 3.3.3
+ * @version 3.3.4
  */
 
 import test from 'node:test';
@@ -364,11 +364,23 @@ test('11. parseStaffCsv + buildStaffCsvTemplate: suporta plantilla Excel en cata
   assert.equal(rows[2].is_active, false);
 });
 
-test('12. Configuració pre-auditoria v3.3.3: versió unificada, portal ciutadà desactivat i codi base sense claus', () => {
-  assert.equal(APP_VERSION, '3.3.3');
+test('12. Configuració pre-auditoria v3.3.4: versió unificada, portal ciutadà desactivat i codi base sense claus', () => {
+  assert.equal(APP_VERSION, '3.3.4');
   assert.equal(FEATURE_FLAGS.citizenPortalEnabled, false);
   assert.equal(FEATURE_FLAGS.staffAdminEdgeFunctionName, 'manage-staff-users');
   // Sense env.js carregat a Node, el codi base no conté credencials hardcodejades
   assert.equal(SUPABASE_CONFIG.url, '');
   assert.equal(SUPABASE_CONFIG.anonKey, '');
+});
+
+test('13. Control del Portal Ciutadà: validació de frase de confirmació i estat intern per defecte', async () => {
+  const { isCitizenPortalActive } = await import('../js/core/state.js');
+  const { matchesCitizenPortalConfirmPhrase, CITIZEN_PORTAL_CONFIRM_PHRASE } = await import('../js/ui/coord-modals.js');
+
+  assert.equal(isCitizenPortalActive(), false);
+  assert.equal(CITIZEN_PORTAL_CONFIRM_PHRASE, 'ACTIVAR PORTAL CIUTADA');
+  assert.equal(matchesCitizenPortalConfirmPhrase('ACTIVAR PORTAL CIUTADA'), true);
+  assert.equal(matchesCitizenPortalConfirmPhrase('  activar   portal ciutadà  '), true);
+  assert.equal(matchesCitizenPortalConfirmPhrase('ACTIVAR'), false);
+  assert.equal(matchesCitizenPortalConfirmPhrase(''), false);
 });

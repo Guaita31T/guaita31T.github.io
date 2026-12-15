@@ -15,7 +15,7 @@
  *   supabase functions deploy submit-citizen-sighting --no-verify-jwt
  *
  * @project Guaita31T
- * @version 3.3.3
+ * @version 3.3.4
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -159,6 +159,27 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: 'INVALID_JSON', message: 'No s’ha pogut interpretar el cos JSON.' }, 400);
   }
 
+  const sbAdmin = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false }
+  });
+
+  // 0. Comprovació real en servidor: el Portal Ciutadà està activat per Coordinació Especial?
+  const { data: settingsRow, error: settingsErr } = await sbAdmin
+    .from('app_settings')
+    .select('citizen_portal_enabled')
+    .eq('id', 1)
+    .maybeSingle();
+
+  if (!settingsErr && settingsRow && settingsRow.citizen_portal_enabled === false) {
+    return jsonResponse(
+      {
+        error: 'PORTAL_DISABLED',
+        message: 'El portal ciutadà està desactivat actualment per Coordinació.'
+      },
+      403
+    );
+  }
+
   const clientIp = extractClientIp(req);
 
   // 1. Verificació opcional Cloudflare Turnstile
@@ -225,10 +246,6 @@ Deno.serve(async (req: Request) => {
   // 3. Càlcul de ip_hash (SHA-256 amb sal) i comprovació de rate limit real en servidor (60 s)
   const ipSalt = Deno.env.get('IP_HASH_SALT') || '';
   const ipHash = clientIp ? await sha256Hex(`${clientIp}|${ipSalt}`) : null;
-
-  const sbAdmin = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false }
-  });
 
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();

@@ -4,7 +4,7 @@
  * finestretes explicatives i focus visual (spotlight) sobre cada element de la Sala de Control.
  * @project Guaita31T
  * @module ui/demo-tour
- * @version 3.3.3
+ * @version 3.3.4
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -242,7 +242,7 @@ export function buildDemoScenariosPayload() {
   ];
 
   const profiles = [
-    { id: 'demo-coord-1', callsign: 'COORD-DIBA', role: 'coord', sector_id: 'METRO_NORD', is_active: true },
+    { id: 'demo-coord-1', callsign: 'COORD-DIBA', role: 'coord', sector_id: 'METRO_NORD', is_active: true, is_admin: true },
     { id: 'demo-pvi-1', callsign: 'AG-MN-01', role: 'pvi', sector_id: 'METRO_NORD', is_active: true },
     { id: 'demo-pvi-2', callsign: 'AG-MS-02', role: 'pvi', sector_id: 'METRO_SUD', is_active: true },
     { id: 'demo-tower-1', callsign: 'T-OBAC', role: 'tower', sector_id: 'METRO_NORD', is_active: true },

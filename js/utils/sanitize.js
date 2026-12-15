@@ -3,7 +3,7 @@
  * per a protecció contra Stored XSS i Reflected XSS en Vanilla JS (zero dependències).
  * @project Guaita31T
  * @module utils/sanitize
- * @version 3.3.3
+ * @version 3.3.4
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).

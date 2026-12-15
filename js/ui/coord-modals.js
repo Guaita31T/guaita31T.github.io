@@ -7,7 +7,7 @@
  * - Control de personal / agents sense SQL (public.profiles)
  * @project Guaita31T
  * @module ui/coord-modals
- * @version 3.3.3
+ * @version 3.3.4
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -21,7 +21,8 @@ import {
   getTowerByIdFromState,
   getIncidentSightings,
   getArchivedDiscardedSightings,
-  notifyState
+  notifyState,
+  isCitizenPortalActive
 } from '../core/state.js';
 import {
   magneticToGridAzimuth,
@@ -41,7 +42,7 @@ import {
   parseStaffCsv,
   buildStaffCsvTemplate
 } from '../data/towers-catalog.js';
-import { APP_VERSION } from '../config/supabase-config.js';
+import { APP_VERSION, FEATURE_FLAGS } from '../config/supabase-config.js';
 
 export { parseTowersCsv, parseStaffCsv, buildStaffCsvTemplate };
 
@@ -979,25 +980,39 @@ export async function openStaffManagerModal() {
               ? visibleProfiles
                   .map((p) => {
                     const isSelf = Boolean(authService.user?.id && authService.user.id === p.id);
+                    const callerSpecial = authService.isSpecialCoordinator(syncService.mode);
+                    const lockAdminRow = Boolean(p.is_admin && !callerSpecial);
                     return `
                   <div class="staff-row ${p.is_active ? '' : 'is-inactive'}" data-staff-id="${escapeAttr(p.id)}">
-                    <input type="text" class="sm-callsign" value="${escapeAttr(p.callsign)}" aria-label="Indicatiu" title="${p.email ? escapeAttr(p.email) : 'Indicatiu'}" />
-                    <select class="sm-role" aria-label="Rol">
-                      <option value="coord" ${p.role === 'coord' ? 'selected' : ''}>Coordinació</option>
+                    <input type="text" class="sm-callsign" value="${escapeAttr(p.callsign)}" aria-label="Indicatiu" title="${p.email ? escapeAttr(p.email) : 'Indicatiu'}" ${lockAdminRow ? 'disabled' : ''} />
+                    <select class="sm-role" aria-label="Rol" ${lockAdminRow ? 'disabled' : ''}>
+                      <option value="coord" ${p.role === 'coord' ? 'selected' : ''}>Coordinació${p.is_admin ? ' ★' : ''}</option>
                       <option value="pvi" ${p.role === 'pvi' ? 'selected' : ''}>Vigilant / Agent</option>
                       <option value="tower" ${p.role === 'tower' ? 'selected' : ''}>Torre / Guaita</option>
                       <option value="park_ranger" ${p.role === 'park_ranger' ? 'selected' : ''}>Guarda de Parc</option>
                     </select>
-                    <select class="sm-sector" aria-label="Sector">
+                    <select class="sm-sector" aria-label="Sector" ${lockAdminRow ? 'disabled' : ''}>
                       ${SECTORS_CATALOG.map((s) => `<option value="${escapeAttr(s.id)}" ${p.sector_id === s.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
                     </select>
-                    <label class="overlay-chip" style="justify-content:center;">
-                      <input type="checkbox" class="sm-active" ${p.is_active ? 'checked' : ''} />
-                      ${p.is_active ? 'Actiu' : 'Bloquejat'}
-                    </label>
+                    <div style="display:flex;flex-direction:column;gap:4px;">
+                      <label class="overlay-chip" style="justify-content:center;">
+                        <input type="checkbox" class="sm-active" ${p.is_active ? 'checked' : ''} ${lockAdminRow ? 'disabled' : ''} />
+                        ${p.is_active ? 'Actiu' : 'Bloquejat'}
+                      </label>
+                      ${
+                        callerSpecial && p.role === 'coord'
+                          ? `<label class="overlay-chip" style="justify-content:center;font-size:0.7rem;" title="Permet activar o tancar el Portal Ciutadà i gestionar altres coordinadors especials">
+                               <input type="checkbox" class="sm-admin" ${p.is_admin ? 'checked' : ''} ${isSelf ? 'disabled' : ''} />
+                               Especial
+                             </label>`
+                          : p.is_admin
+                            ? '<span class="pill pill-warn" style="font-size:0.65rem;text-align:center;">Especial</span>'
+                            : ''
+                      }
+                    </div>
                     <div class="staff-row-actions">
-                      <button type="button" class="btn btn-forest btn-sm sm-save">Guardar</button>
-                      <button type="button" class="btn btn-danger-outline btn-sm sm-delete" ${isSelf ? 'disabled title="No pots eliminar el teu propi compte"' : 'title="Eliminar definitivament aquest compte"'}>Eliminar</button>
+                      <button type="button" class="btn btn-forest btn-sm sm-save" ${lockAdminRow ? 'disabled title="Només Coordinació Especial pot editar aquest compte"' : ''}>Guardar</button>
+                      <button type="button" class="btn btn-danger-outline btn-sm sm-delete" ${isSelf || lockAdminRow ? 'disabled title="Compte protegit"' : 'title="Eliminar definitivament aquest compte"'}>Eliminar</button>
                     </div>
                   </div>`;
                   })
@@ -1099,12 +1114,14 @@ export async function openStaffManagerModal() {
         saveBtn.disabled = true;
         saveBtn.textContent = 'Desant...';
         try {
+          const adminChk = row.querySelector('.sm-admin');
           const updated = await syncService.updateProfile({
             id,
             callsign: row.querySelector('.sm-callsign').value.trim().toUpperCase(),
             role: row.querySelector('.sm-role').value,
             sector_id: row.querySelector('.sm-sector').value,
-            is_active: row.querySelector('.sm-active').checked
+            is_active: row.querySelector('.sm-active').checked,
+            ...(adminChk ? { is_admin: adminChk.checked } : {})
           });
           profiles = profiles.map((x) => (x.id === updated.id ? updated : x));
           showToast(`Perfil ${updated.callsign} actualitzat (${updated.is_active ? 'Actiu' : 'Desactivat'}).`);
@@ -1667,5 +1684,260 @@ export function openDemoSightingModal(prefill = null) {
       showToast(`Error simulant visual: ${err.message}`);
     }
   };
+}
+
+/* ============================================================================
+ * 8. CONTROL DEL PORTAL CIUTADÀ (COORDINACIÓ ESPECIAL · AVÍS DE SEGURETAT)
+ * ========================================================================== */
+export const CITIZEN_PORTAL_CONFIRM_PHRASE = 'ACTIVAR PORTAL CIUTADA';
+
+export function matchesCitizenPortalConfirmPhrase(input) {
+  const normalized = String(input || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase();
+  return normalized === CITIZEN_PORTAL_CONFIRM_PHRASE;
+}
+
+export async function openCitizenPortalModal() {
+  const modal = getOrCreateModal('citizen-portal-modal');
+  const isSpecial = authService.isSpecialCoordinator(syncService.mode);
+  const edgeProtected = Boolean(String(FEATURE_FLAGS.citizenEdgeFunctionName || '').trim());
+
+  let auditRows = [];
+  try {
+    await syncService.loadAppSettings?.();
+    auditRows = (await syncService.getSystemAuditLog?.(5)) || [];
+  } catch {}
+
+  const renderPortalModal = () => {
+    const isOpen = isCitizenPortalActive();
+    const cfg = state.appSettings || {};
+    const updatedWhen = cfg.updatedAt
+      ? new Date(cfg.updatedAt).toLocaleString('ca-ES', {
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit'
+        })
+      : 'Configuració inicial';
+
+    const auditHtml = auditRows.length
+      ? auditRows
+          .map((e) => {
+            const d = e.payload_diff || {};
+            const dt = e.created_at
+              ? new Date(e.created_at).toLocaleString('ca-ES', {
+                  day: '2-digit',
+                  month: '2-digit',
+                  hour: '2-digit',
+                  minute: '2-digit'
+                })
+              : '—';
+            const stateLbl = d.to ? 'ACTIVAT (Públic)' : 'TANCAT (Intern)';
+            return `<div class="audit-row">
+              <div class="audit-row-head">
+                <strong>${escapeHtml(e.actor_callsign || d.actor_callsign || 'Coordinació Especial')}</strong>
+                <span>${escapeHtml(dt)}</span>
+              </div>
+              <div class="audit-row-desc">Portal Ciutadà → <strong>${stateLbl}</strong>${d.reason ? ` · Motiu: ${escapeHtml(d.reason)}` : ''}</div>
+            </div>`;
+          })
+          .join('')
+      : '<span style="font-size:0.78rem;color:var(--text-muted);">Encara no hi ha canvis registrats a l’auditoria del sistema.</span>';
+
+    let actionSectionHtml = '';
+
+    if (!isSpecial) {
+      actionSectionHtml = `
+        <div class="sub-card" style="border-left:4px solid var(--amber);">
+          <div style="font-size:0.84rem;font-weight:800;margin-bottom:4px;">Accés reservat a Coordinació Especial</div>
+          <p style="margin:0;font-size:0.8rem;color:var(--text-muted);line-height:1.45;">
+            El teu compte té permisos de Sala de Control ordinari. Només els comptes marcats com a <strong>Coordinació Especial (Direcció / Cap de Servei)</strong> poden obrir o tancar el canal públic ciutadà.
+          </p>
+        </div>`;
+    } else if (isOpen) {
+      // BOTÓ DE PÀNIC: Tancament immediat en 1 clic
+      actionSectionHtml = `
+        <div class="portal-shutdown-box">
+          <div style="font-size:0.88rem;font-weight:900;color:var(--forest-green);margin-bottom:4px;">
+            Tancament immediat del Portal Ciutadà (Mode 100% Intern)
+          </div>
+          <p style="margin:0 0 10px 0;font-size:0.8rem;color:var(--text);line-height:1.45;">
+            En tancar-lo, l'URL pública mostrarà instantàniament la pantalla d'accés restringit amb el botó directe al <strong>112</strong>, i les polítiques RLS de Supabase bloquejaran al segon qualsevol nou enviament anònim.
+          </p>
+          <label class="field-lbl" style="margin-bottom:10px;">Motiu del tancament (opcional, queda a l'auditoria)
+            <input id="cp-close-reason" type="text" placeholder="Ex. Fi d'episodi / Tancament operatiu des de Sala" />
+          </label>
+          <button id="cp-deactivate-btn" type="button" class="btn btn-forest btn-lg">
+            Tancar Portal Ciutadà ara (Tornar a Mode Intern)
+          </button>
+        </div>`;
+    } else {
+      // ALTA FRICCIÓ: Avís seriós de seguretat i responsabilitat
+      actionSectionHtml = `
+        <form id="cp-activate-form" class="portal-warning-box">
+          <div class="portal-warning-head">
+            <span class="portal-warning-badge">AVÍS CRÍTIC DE SEGURETAT I RESPONSABILITAT</span>
+            <strong>Estàs a punt d'obrir un canal públic sense autenticació</strong>
+          </div>
+
+          <p style="margin:0 0 8px 0;font-size:0.81rem;line-height:1.45;">
+            Aquest interruptor <strong>no és una opció cosmètica</strong>: obrirà el formulari públic a qualsevol persona amb l'enllaç i habilitarà les insercions anònimes a la base de dades (RLS). Abans de continuar, valora aquestes implicacions:
+          </p>
+
+          <ul class="portal-risk-list">
+            <li><strong>Canal paral·lel al 112:</strong> No substitueix mai el telèfon d'emergències <strong>112</strong> ni les competències de Protecció Civil; un ciutadà en perill real ha de trucar sempre al 112.</li>
+            <li><strong>Risc de saturació i falses alarmes:</strong> En episodis mediàtics o per ús malintencionat poden entrar avisos erronis, duplicats o spam que requereixen moderació activa a Sala.</li>
+            <li><strong>Aïllament tècnic mantingut:</strong> Tots els avisos ciutadans entren com a <em>Pendents</em> (mai no contaminen una Triangulació Oficial), però generen càrrega a la safata i possibles triangulacions <em>Preliminars</em>.</li>
+            <li><strong>Protecció anti-abús activa:</strong> ${
+              edgeProtected
+                ? `Edge Function <code>${escapeHtml(FEATURE_FLAGS.citizenEdgeFunctionName)}</code> configurada (rate limit per IP i dispositiu 60 s).`
+                : '<strong>Atenció:</strong> Edge Function per IP no configurada a <code>env.js</code>; operarà el límit de 60 s per dispositiu (<code>device_hash</code>) en servidor.'
+            }</li>
+          </ul>
+
+          <div class="portal-check-list">
+            <label class="citizen-legal-check">
+              <input id="cp-chk-112" type="checkbox" />
+              <span>Entenc que aquest mòdul és de suport preventiu i NO substitueix el telèfon d'emergències 112.</span>
+            </label>
+            <label class="citizen-legal-check">
+              <input id="cp-chk-ops" type="checkbox" />
+              <span>Assumeixo el risc de falses alarmes o saturació i confirmo capacitat de moderació activa a Sala.</span>
+            </label>
+            <label class="citizen-legal-check">
+              <input id="cp-chk-audit" type="checkbox" />
+              <span>Confirmo que aquesta obertura quedarà registrada amb el meu indicatiu, motiu i hora a l'auditoria forense.</span>
+            </label>
+          </div>
+
+          <div class="form-grid" style="margin-top:8px;">
+            <label class="field-lbl">Motiu operatiu obligatori (mín. 6 caràcters)
+              <input id="cp-open-reason" type="text" minlength="6" required placeholder="Ex. Prova pilot comarca Vallès / Episodi risc extrem" />
+            </label>
+            <label class="field-lbl">Escriu <code>${CITIZEN_PORTAL_CONFIRM_PHRASE}</code> per confirmar
+              <input id="cp-confirm-phrase" type="text" autocomplete="off" required placeholder="${CITIZEN_PORTAL_CONFIRM_PHRASE}" />
+            </label>
+          </div>
+
+          <div id="cp-gate-status" style="font-size:0.75rem;color:var(--text-muted);margin-top:6px;">
+            Completa les 3 caselles, el motiu i la frase exacta per desbloquejar l'activació.
+          </div>
+
+          <button id="cp-activate-btn" type="submit" class="btn btn-primary btn-lg" style="margin-top:8px;" disabled>
+            Confirmar i Obrir el Portal Ciutadà
+          </button>
+        </form>`;
+    }
+
+    modal.innerHTML = `
+      <div class="card modal-card" style="max-width:660px;max-height:90dvh;overflow-y:auto;">
+        <div class="card-title">
+          <span>Control del Portal Ciutadà · Coordinació Especial</span>
+          <button id="cp-close" type="button" class="btn btn-secondary btn-sm">✕</button>
+        </div>
+
+        <div class="sub-card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+          <div>
+            <div style="font-size:0.74rem;color:var(--text-muted);font-weight:700;text-transform:uppercase;">Estat actual del canal públic</div>
+            <div style="font-size:0.96rem;font-weight:900;margin-top:2px;color:${isOpen ? 'var(--brand-red)' : 'var(--forest-green)'};">
+              ${isOpen ? 'OBERT · Rebuda pública d’avisos activa' : 'TANCAT · Mode 100% Intern (PVI / Administració)'}
+            </div>
+            <div style="font-size:0.75rem;color:var(--text-muted);margin-top:3px;">
+              Últim canvi: ${escapeHtml(updatedWhen)}${cfg.updatedByCallsign ? ` · per <strong>${escapeHtml(cfg.updatedByCallsign)}</strong>` : ''}${cfg.updatedReason ? ` — «${escapeHtml(cfg.updatedReason)}»` : ''}
+            </div>
+          </div>
+          <span class="pill ${isOpen ? 'pill-danger' : 'pill-official'}">${isOpen ? 'PÚBLIC ON' : 'INTERN OFF'}</span>
+        </div>
+
+        ${actionSectionHtml}
+
+        <details style="margin-top:12px;" class="audit-details">
+          <summary>Registre d'auditoria del Portal Ciutadà (${auditRows.length})</summary>
+          <div class="audit-list">${auditHtml}</div>
+        </details>
+      </div>
+    `;
+
+    modal.classList.remove('hidden');
+    const close = () => modal.classList.add('hidden');
+    document.getElementById('cp-close').onclick = close;
+
+    if (isSpecial && isOpen) {
+      const deactBtn = document.getElementById('cp-deactivate-btn');
+      deactBtn.onclick = async () => {
+        const reason =
+          document.getElementById('cp-close-reason')?.value.trim() || 'Tancament operatiu des de Sala de Control';
+        deactBtn.disabled = true;
+        deactBtn.textContent = 'Tancant portal...';
+        try {
+          await syncService.setCitizenPortalEnabled({ enabled: false, reason });
+          auditRows = (await syncService.getSystemAuditLog?.(5)) || auditRows;
+          showToast('Portal Ciutadà TANCAT: mode 100% intern actiu a l’app i a Supabase.');
+          renderPortalModal();
+        } catch (err) {
+          deactBtn.disabled = false;
+          deactBtn.textContent = 'Tancar Portal Ciutadà ara (Tornar a Mode Intern)';
+          showToast(`Error tancant el portal: ${err.message}`);
+        }
+      };
+    }
+
+    if (isSpecial && !isOpen) {
+      const chk1 = document.getElementById('cp-chk-112');
+      const chk2 = document.getElementById('cp-chk-ops');
+      const chk3 = document.getElementById('cp-chk-audit');
+      const inpReason = document.getElementById('cp-open-reason');
+      const inpPhrase = document.getElementById('cp-confirm-phrase');
+      const gateStatus = document.getElementById('cp-gate-status');
+      const submitBtn = document.getElementById('cp-activate-btn');
+
+      const evaluateGate = () => {
+        const allChecked = chk1.checked && chk2.checked && chk3.checked;
+        const reasonOk = inpReason.value.trim().length >= 6;
+        const phraseOk = matchesCitizenPortalConfirmPhrase(inpPhrase.value);
+        const ready = allChecked && reasonOk && phraseOk;
+        submitBtn.disabled = !ready;
+        if (ready) {
+          gateStatus.innerHTML = '<strong style="color:var(--brand-red);">Validació completada. Pots confirmar l’obertura del Portal Ciutadà.</strong>';
+        } else {
+          const pending = [];
+          if (!allChecked) pending.push('les 3 caselles');
+          if (!reasonOk) pending.push('el motiu (mín. 6 caràcters)');
+          if (!phraseOk) pending.push(`la frase exacta "${CITIZEN_PORTAL_CONFIRM_PHRASE}"`);
+          gateStatus.textContent = `Falta completar: ${pending.join(', ')}.`;
+        }
+      };
+
+      [chk1, chk2, chk3].forEach((el) => { el.onchange = evaluateGate; });
+      inpReason.oninput = evaluateGate;
+      inpPhrase.oninput = evaluateGate;
+
+      document.getElementById('cp-activate-form').onsubmit = async (e) => {
+        e.preventDefault();
+        evaluateGate();
+        if (submitBtn.disabled) return;
+        const reason = inpReason.value.trim();
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Activant Portal Ciutadà...';
+        try {
+          await syncService.setCitizenPortalEnabled({ enabled: true, reason });
+          auditRows = (await syncService.getSystemAuditLog?.(5)) || auditRows;
+          showToast('Portal Ciutadà ACTIVAT (registrat a l’auditoria). Pots tancar-lo en 1 clic quan calgui.');
+          renderPortalModal();
+        } catch (err) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Confirmar i Obrir el Portal Ciutadà';
+          showToast(`Error activant el portal: ${err.message}`);
+        }
+      };
+    }
+  };
+
+  renderPortalModal();
 }
 
