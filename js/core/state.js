@@ -3,7 +3,7 @@
  * perfils de personal, filtres territorials, alertes acústiques i càlcul determinista.
  * @project Guaita31T
  * @module core/state
- * @version 3.3.6
+ * @version 3.3.7
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -39,6 +39,17 @@ export const state = {
     updatedByCallsign: '',
     updatedAt: null,
     source: 'env'
+  },
+  syncRange: {
+    preset: 'campaign_year', // 'campaign_year' | '30d' | 'prev_year' | 'all' | 'custom'
+    customFrom: '',
+    customTo: '',
+    fromIso: null,
+    toIso: null,
+    label: '',
+    loading: false,
+    lastSyncedAt: null,
+    truncated: false
   },
   fieldProfile: {
     callsign: 'AG-MN-01',
@@ -198,3 +209,101 @@ export function generateNextIncidentCode(
 
   return `${safePrefix}-${year}-${String(maxSeq + 1).padStart(4, '0')}`;
 }
+
+/**
+ * Resol un preset de campanya o rang personalitzat en límits ISO UTC consistents.
+ * Presets suportats:
+ * - 'campaign_year': tot l'any en curs (1 gen – 31 des)
+ * - '30d': últims 30 dies
+ * - 'prev_year': any natural anterior complet
+ * - 'all': tot l'històric (sense límit temporal)
+ * - 'custom': dates YYYY-MM-DD (customFrom .. customTo)
+ */
+export function resolveDateRangeWindow(
+  preset = 'campaign_year',
+  { customFrom = '', customTo = '', now = new Date() } = {}
+) {
+  const ref = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+  const currentYear = ref.getFullYear();
+
+  if (preset === 'all') {
+    return {
+      preset: 'all',
+      customFrom: '',
+      customTo: '',
+      fromIso: null,
+      toIso: null,
+      label: "Tot l'històric"
+    };
+  }
+
+  if (preset === '30d') {
+    const start = new Date(ref.getTime() - 30 * 24 * 60 * 60 * 1000);
+    return {
+      preset: '30d',
+      customFrom: '',
+      customTo: '',
+      fromIso: start.toISOString(),
+      toIso: null,
+      label: 'Últims 30 dies'
+    };
+  }
+
+  if (preset === 'prev_year') {
+    const prevYear = currentYear - 1;
+    return {
+      preset: 'prev_year',
+      customFrom: '',
+      customTo: '',
+      fromIso: new Date(Date.UTC(prevYear, 0, 1, 0, 0, 0, 0)).toISOString(),
+      toIso: new Date(Date.UTC(prevYear, 11, 31, 23, 59, 59, 999)).toISOString(),
+      label: `Campanya ${prevYear}`
+    };
+  }
+
+  if (preset === 'custom') {
+    let f = String(customFrom || '').trim();
+    let t = String(customTo || '').trim();
+    const isoDateRe = /^\d{4}-\d{2}-\d{2}$/;
+    if (!isoDateRe.test(f)) f = '';
+    if (!isoDateRe.test(t)) t = '';
+    if (f && t && f > t) {
+      const tmp = f;
+      f = t;
+      t = tmp;
+    }
+    const fromIso = f ? `${f}T00:00:00.000Z` : null;
+    const toIso = t ? `${t}T23:59:59.999Z` : null;
+    const label =
+      f && t ? `${f} → ${t}` : f ? `Des de ${f}` : t ? `Fins a ${t}` : "Tot l'històric";
+    return {
+      preset: 'custom',
+      customFrom: f,
+      customTo: t,
+      fromIso,
+      toIso,
+      label
+    };
+  }
+
+  // Per defecte: campanya / any en curs
+  return {
+    preset: 'campaign_year',
+    customFrom: '',
+    customTo: '',
+    fromIso: new Date(Date.UTC(currentYear, 0, 1, 0, 0, 0, 0)).toISOString(),
+    toIso: new Date(Date.UTC(currentYear, 11, 31, 23, 59, 59, 999)).toISOString(),
+    label: `Campanya ${currentYear}`
+  };
+}
+
+export function isTimestampInWindow(ts, windowObj) {
+  if (!windowObj || (!windowObj.fromIso && !windowObj.toIso)) return true;
+  if (!ts) return false;
+  const ms = new Date(ts).getTime();
+  if (!Number.isFinite(ms)) return false;
+  if (windowObj.fromIso && ms < new Date(windowObj.fromIso).getTime()) return false;
+  if (windowObj.toIso && ms > new Date(windowObj.toIso).getTime()) return false;
+  return true;
+}
+

@@ -7,7 +7,7 @@
  * - Control de personal / agents sense SQL (public.profiles)
  * @project Guaita31T
  * @module ui/coord-modals
- * @version 3.3.6
+ * @version 3.3.7
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -22,7 +22,9 @@ import {
   getIncidentSightings,
   getArchivedDiscardedSightings,
   notifyState,
-  isCitizenPortalActive
+  isCitizenPortalActive,
+  resolveDateRangeWindow,
+  isTimestampInWindow
 } from '../core/state.js';
 import {
   magneticToGridAzimuth,
@@ -624,14 +626,21 @@ export function openTowersManagerModal(editDraft = null) {
 /* ============================================================================
  * 4. PANELL DE RESUM OPERATIU I ESTADÍSTIQUES DE CAMPANYA (KPIs)
  * ========================================================================== */
-function computeCampaignStats(sectorFilter = 'ALL') {
-  const incidents = state.incidents.filter(
-    (i) => sectorFilter === 'ALL' || i.sectorId === sectorFilter
-  );
+function computeCampaignStats(sectorFilter = 'ALL', dateWindow = null) {
+  const incidents = state.incidents.filter((i) => {
+    if (sectorFilter !== 'ALL' && i.sectorId !== sectorFilter) return false;
+    if (dateWindow && !isTimestampInWindow(i.created_at, dateWindow)) return false;
+    return true;
+  });
   const incIds = new Set(incidents.map((i) => i.id));
-  const sightings = state.sightings.filter(
-    (s) => sectorFilter === 'ALL' || (s.incident_id && incIds.has(s.incident_id))
-  );
+  const sightings = state.sightings.filter((s) => {
+    if (s.incident_id) {
+      return incIds.has(s.incident_id);
+    }
+    if (sectorFilter !== 'ALL') return false;
+    if (dateWindow && !isTimestampInWindow(s.captured_at, dateWindow)) return false;
+    return true;
+  });
 
   const byStatus = { detectat: 0, en_verificacio: 0, confirmat: 0, falsa_alarma: 0, tancat: 0 };
   const bySector = {};
@@ -705,26 +714,63 @@ function computeCampaignStats(sectorFilter = 'ALL') {
   };
 }
 
-export function openStatsModal(sectorFilter = 'ALL') {
+export function openStatsModal(sectorFilter = 'ALL', rangeOpts = null) {
   const modal = getOrCreateModal('stats-modal');
-  const st = computeCampaignStats(sectorFilter);
+  const curYear = new Date().getFullYear();
+  const activeRange = rangeOpts
+    ? resolveDateRangeWindow(rangeOpts.preset || 'campaign_year', rangeOpts)
+    : resolveDateRangeWindow(state.syncRange?.preset || 'campaign_year', state.syncRange || {});
+  const st = computeCampaignStats(sectorFilter, activeRange);
+
+  const isCustom = activeRange.preset === 'custom';
+  const defFrom = activeRange.customFrom || `${curYear}-06-01`;
+  const defTo = activeRange.customTo || `${curYear}-09-30`;
+  const isRemoteLive = syncService.mode === 'supabase' && !state.demoMode;
+  const syncNote = state.syncRange?.loading
+    ? 'Carregant totes les pàgines de Supabase…'
+    : isRemoteLive
+      ? `Dades paginades sense tall (${activeRange.label}${state.syncRange?.truncated ? ' · límit seguretat assolit' : ''})`
+      : `Mode local · Període: ${activeRange.label}`;
 
   modal.innerHTML = `
-    <div class="card modal-card" style="max-width:780px;max-height:88dvh;overflow-y:auto;">
+    <div class="card modal-card" style="max-width:800px;max-height:88dvh;overflow-y:auto;">
       <div class="card-title">
         <span>Estadístiques i Resum Operatiu de Campanya</span>
         <button id="stats-close" type="button" class="btn btn-secondary btn-sm">✕</button>
       </div>
 
-      <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:12px;">
-        <select id="stats-sector-filter" style="max-width:240px;">
-          <option value="ALL" ${sectorFilter === 'ALL' ? 'selected' : ''}>Tots els sectors</option>
-          ${SECTORS_CATALOG.map((s) => `<option value="${s.id}" ${sectorFilter === s.id ? 'selected' : ''}>${s.name}</option>`).join('')}
-        </select>
-        <div style="display:flex;gap:6px;">
-          <button id="stats-exp-csv" type="button" class="btn btn-secondary btn-sm">Exportar KPIs CSV</button>
-          <button id="stats-print" type="button" class="btn btn-forest btn-sm">Informe de Campanya</button>
+      <div class="sub-card" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
+        <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <select id="stats-sector-filter" aria-label="Sector estadístiques" style="max-width:200px;">
+              <option value="ALL" ${sectorFilter === 'ALL' ? 'selected' : ''}>Tots els sectors</option>
+              ${SECTORS_CATALOG.map((s) => `<option value="${escapeAttr(s.id)}" ${sectorFilter === s.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
+            </select>
+            <select id="stats-range-preset" aria-label="Període de campanya" style="max-width:190px;">
+              <option value="campaign_year" ${activeRange.preset === 'campaign_year' ? 'selected' : ''}>Campanya ${curYear}</option>
+              <option value="30d" ${activeRange.preset === '30d' ? 'selected' : ''}>Últims 30 dies</option>
+              <option value="prev_year" ${activeRange.preset === 'prev_year' ? 'selected' : ''}>Campanya ${curYear - 1}</option>
+              <option value="all" ${activeRange.preset === 'all' ? 'selected' : ''}>Tot l'històric</option>
+              <option value="custom" ${isCustom ? 'selected' : ''}>Rang personalitzat…</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button id="stats-exp-csv" type="button" class="btn btn-secondary btn-sm">Exportar KPIs CSV</button>
+            <button id="stats-print" type="button" class="btn btn-forest btn-sm">Informe de Campanya</button>
+          </div>
         </div>
+
+        <div id="stats-custom-dates" class="${isCustom ? '' : 'hidden'}" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;">
+          <label class="field-lbl" style="flex:1;min-width:140px;">Des de
+            <input id="stats-date-from" type="date" value="${escapeAttr(defFrom)}" />
+          </label>
+          <label class="field-lbl" style="flex:1;min-width:140px;">Fins a
+            <input id="stats-date-to" type="date" value="${escapeAttr(defTo)}" />
+          </label>
+          <button id="stats-apply-custom" type="button" class="btn btn-primary btn-sm">Aplicar rang</button>
+        </div>
+
+        <div id="stats-sync-status" style="font-size:0.74rem;color:var(--text-muted);">${escapeHtml(syncNote)}</div>
       </div>
 
       <div class="kpi-grid">
@@ -798,7 +844,7 @@ export function openStatsModal(sectorFilter = 'ALL') {
                       </tr>`
                     )
                     .join('')
-                : '<tr><td colspan="5">Sense visuals registrades encara.</td></tr>'
+                : '<tr><td colspan="5">Sense visuals registrades en aquest període.</td></tr>'
             }
           </tbody>
         </table>
@@ -808,25 +854,82 @@ export function openStatsModal(sectorFilter = 'ALL') {
 
   modal.classList.remove('hidden');
   document.getElementById('stats-close').onclick = () => modal.classList.add('hidden');
-  document.getElementById('stats-sector-filter').onchange = (e) => openStatsModal(e.target.value);
+
+  const applyRangeAndReload = async (nextSector, nextRange) => {
+    const statusEl = document.getElementById('stats-sync-status');
+    const changedRemoteWindow =
+      isRemoteLive &&
+      (nextRange.preset !== state.syncRange?.preset ||
+        (nextRange.preset === 'custom' &&
+          (nextRange.customFrom !== state.syncRange?.customFrom ||
+            nextRange.customTo !== state.syncRange?.customTo)));
+
+    if (changedRemoteWindow) {
+      if (statusEl) statusEl.textContent = 'Carregant totes les pàgines de Supabase per a aquest període…';
+      try {
+        await syncService.setSyncRange(nextRange);
+      } catch (err) {
+        showToast(`Error carregant estadístiques del període: ${err.message}`);
+      }
+    } else if (!isRemoteLive) {
+      await syncService.setSyncRange?.(nextRange);
+    }
+    openStatsModal(nextSector, nextRange);
+  };
+
+  document.getElementById('stats-sector-filter').onchange = (e) => {
+    openStatsModal(e.target.value, activeRange);
+  };
+
+  const presetSel = document.getElementById('stats-range-preset');
+  const customBox = document.getElementById('stats-custom-dates');
+  presetSel.onchange = async (e) => {
+    const val = e.target.value;
+    if (val === 'custom') {
+      customBox.classList.remove('hidden');
+      return;
+    }
+    customBox.classList.add('hidden');
+    await applyRangeAndReload(sectorFilter, { preset: val });
+  };
+
+  const applyCustomBtn = document.getElementById('stats-apply-custom');
+  if (applyCustomBtn) {
+    applyCustomBtn.onclick = async () => {
+      const f = document.getElementById('stats-date-from').value;
+      const t = document.getElementById('stats-date-to').value;
+      if (!f && !t) {
+        showToast('Selecciona com a mínim una data d’inici o de fi.');
+        return;
+      }
+      await applyRangeAndReload(sectorFilter, { preset: 'custom', customFrom: f, customTo: t });
+    };
+  }
 
   document.getElementById('stats-exp-csv').onclick = () => {
+    const safePeriod = activeRange.label.replace(/[^a-zA-Z0-9_-]+/g, '_').toLowerCase();
     const lines = [
-      'metrica,valor',
-      `incidents_totals,${st.totalIncidents}`,
-      `incidents_actius,${st.activeIncidents}`,
-      `confirmats,${st.byStatus.confirmat}`,
-      `falses_alarmes,${st.byStatus.falsa_alarma}`,
-      `tancats,${st.byStatus.tancat}`,
-      `triangulacions_oficials,${st.officialCount}`,
-      `triangulacions_preliminars,${st.prelimCount}`,
-      `incertesa_mitjana_m,${st.avgUncertaintyM != null ? Math.round(st.avgUncertaintyM) : ''}`,
-      `angle_tall_mitja_deg,${st.avgCutAngleDeg != null ? st.avgCutAngleDeg.toFixed(1) : ''}`,
-      `temps_mitja_creuament_min,${st.avgTimeToTriMin != null ? st.avgTimeToTriMin.toFixed(1) : ''}`,
-      `visuals_totals,${st.totalSightings}`
+      'Metrica;Valor',
+      `Periode;${activeRange.label}`,
+      `Sector;${sectorFilter === 'ALL' ? 'Tots els sectors' : getSectorNameById(sectorFilter)}`,
+      `Incidents totals;${st.totalIncidents}`,
+      `Incidents actius;${st.activeIncidents}`,
+      `Confirmats;${st.byStatus.confirmat}`,
+      `Falses alarmes;${st.byStatus.falsa_alarma}`,
+      `Tancats;${st.byStatus.tancat}`,
+      `Triangulacions oficials;${st.officialCount}`,
+      `Triangulacions preliminars;${st.prelimCount}`,
+      `Incertesa mitjana (m);${st.avgUncertaintyM != null ? Math.round(st.avgUncertaintyM) : ''}`,
+      `Angle tall mitja (deg);${st.avgCutAngleDeg != null ? st.avgCutAngleDeg.toFixed(1) : ''}`,
+      `Temps mitja creuament (min);${st.avgTimeToTriMin != null ? st.avgTimeToTriMin.toFixed(1) : ''}`,
+      `Visuals totals;${st.totalSightings}`
     ];
-    downloadFile(`guaita31t_estadistiques_${sectorFilter.toLowerCase()}.csv`, lines.join('\n'), 'text/csv;charset=utf-8');
-    showToast('Estadístiques exportades en CSV.');
+    downloadFile(
+      `guaita31t_estadistiques_${sectorFilter.toLowerCase()}_${safePeriod}.csv`,
+      '\uFEFF' + lines.join('\r\n') + '\r\n',
+      'text/csv;charset=utf-8'
+    );
+    showToast('Estadístiques exportades en CSV (format Excel).');
   };
 
   document.getElementById('stats-print').onclick = () => {
@@ -837,6 +940,7 @@ export function openStatsModal(sectorFilter = 'ALL') {
     <style>
       body { font-family: system-ui, sans-serif; color: #0F172A; margin: 28px; }
       h1 { color: #C8102E; border-bottom: 2px solid #C8102E; padding-bottom: 6px; }
+      .sub { color: #475569; font-size: 13px; margin: -4px 0 14px 0; font-weight: 700; }
       .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0; }
       .box { border: 1px solid #CBD5E1; background: #F8FAFC; padding: 10px; border-radius: 6px; }
       .box strong { display: block; font-size: 20px; margin-top: 4px; }
@@ -846,6 +950,7 @@ export function openStatsModal(sectorFilter = 'ALL') {
       .footer { margin-top: 24px; font-size: 11px; color: #475569; border-top: 1px solid #CBD5E1; padding-top: 8px; }
     </style></head><body>
       <h1>Guaita31T · Resum Operatiu de Campanya (${escapeHtml(sectorFilter === 'ALL' ? 'Tots els sectors' : getSectorNameById(sectorFilter))})</h1>
+      <div class="sub">Període analitzat: ${escapeHtml(activeRange.label)} · Visuals computades: ${st.totalSightings}</div>
       <div class="grid">
         <div class="box">Incidents totals<strong>${st.totalIncidents}</strong></div>
         <div class="box">Confirmats / Falses<strong>${st.byStatus.confirmat} / ${st.byStatus.falsa_alarma}</strong></div>

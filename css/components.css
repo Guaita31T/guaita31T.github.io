@@ -1594,6 +1594,27 @@ input, select, textarea {
   padding: 14px;
 }
 
+/* Selector de període / campanya paginada a Sala de Control (v3.3.7) */
+.sync-range-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.sync-range-bar select {
+  flex: 1;
+  font-size: 0.78rem;
+  padding: 5px 8px;
+}
+.sync-range-meta {
+  font-size: 0.71rem;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
 /* Accessibilitat: respecta preferència del sistema per reduir moviment */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

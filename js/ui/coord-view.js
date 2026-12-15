@@ -5,7 +5,7 @@
  * safata intel·ligent, suggeriment de torres per ràdio, KML/GeoJSON i auditoria forense.
  * @project Guaita31T
  * @module ui/coord-view
- * @version 3.3.6
+ * @version 3.3.7
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -255,7 +255,7 @@ function buildShell(container) {
             <button type="button" class="scope-tab" data-scope="ALL">Tots (<span id="cnt-all">0</span>)</button>
             <button type="button" class="scope-tab" data-scope="CLOSED">Arxivats (<span id="cnt-closed">0</span>)</button>
           </div>
-          <div class="form-grid" style="margin-bottom:8px;">
+          <div class="form-grid" style="margin-bottom:6px;">
             <select id="filter-sector" aria-label="Filtrar per sector">
               <option value="ALL">Tots els sectors</option>
               ${SECTORS_CATALOG.map((s) => `<option value="${escapeAttr(s.id)}">${escapeHtml(s.name)}</option>`).join('')}
@@ -265,6 +265,16 @@ function buildShell(container) {
               ${getAllComarques().map((c) => `<option value="${escapeAttr(c)}">${escapeHtml(c)}</option>`).join('')}
             </select>
           </div>
+          <div class="sync-range-bar" id="coord-sync-range-bar">
+            <select id="filter-sync-range" aria-label="Període de campanya carregat">
+              <option value="campaign_year">Campanya ${new Date().getFullYear()}</option>
+              <option value="30d">Últims 30 dies</option>
+              <option value="prev_year">Campanya ${new Date().getFullYear() - 1}</option>
+              <option value="all">Tot l'històric</option>
+            </select>
+            <button id="btn-sync-refresh" type="button" class="btn btn-secondary btn-sm" title="Recarregar dades paginades d'aquest període">↻</button>
+          </div>
+          <div id="coord-sync-meta" class="sync-range-meta"></div>
           <div id="coord-incident-list" style="display:flex;flex-direction:column;gap:8px;"></div>
         </div>
 
@@ -334,6 +344,29 @@ function buildShell(container) {
   document.getElementById('filter-comarca').onchange = (e) => {
     state.activeComarcaFilter = e.target.value;
     notifyState('filter_changed');
+  };
+
+  document.getElementById('filter-sync-range').onchange = async (e) => {
+    const preset = e.target.value;
+    try {
+      await syncService.setSyncRange({ preset });
+      showToast(`Període carregat: ${state.syncRange.label} (${state.incidents.length} incidents · ${state.sightings.length} visuals).`);
+    } catch (err) {
+      showToast(`Error carregant període: ${err.message}`);
+    }
+  };
+
+  document.getElementById('btn-sync-refresh').onclick = async () => {
+    if (state.demoMode || syncService.mode !== 'supabase') {
+      showToast(`Dades locals al dia (${state.incidents.length} incidents · ${state.sightings.length} visuals).`);
+      return;
+    }
+    try {
+      await syncService.pullRemoteSnapshot();
+      showToast(`Sincronització completa: ${state.incidents.length} incidents · ${state.sightings.length} visuals.`);
+    } catch (err) {
+      showToast(`Error recarregant dades: ${err.message}`);
+    }
   };
 
   document.getElementById('btn-new-incident').onclick = async () => {
@@ -497,6 +530,39 @@ export function renderCoordView() {
     portalLbl.textContent = portalOpen
       ? `Portal Ciutadà: OBERT (Públic)${isSpecial ? '' : ' · Només lectura'}`
       : `Portal Ciutadà: TANCAT (Intern)${isSpecial ? '' : ' · Només lectura'}`;
+  }
+
+  // Sincronitza el selector i indicador de període / paginació
+  const rangeSel = document.getElementById('filter-sync-range');
+  const rangeMeta = document.getElementById('coord-sync-meta');
+  const refreshBtn = document.getElementById('btn-sync-refresh');
+  if (rangeSel && state.syncRange) {
+    const curPreset = state.syncRange.preset || 'campaign_year';
+    if (curPreset === 'custom') {
+      let opt = rangeSel.querySelector('option[value="custom"]');
+      if (!opt) {
+        opt = document.createElement('option');
+        opt.value = 'custom';
+        rangeSel.appendChild(opt);
+      }
+      opt.textContent = state.syncRange.label || 'Rang personalitzat';
+    }
+    if (Array.from(rangeSel.options).some((o) => o.value === curPreset)) {
+      rangeSel.value = curPreset;
+    }
+    rangeSel.disabled = Boolean(state.syncRange.loading);
+  }
+  if (refreshBtn) {
+    refreshBtn.disabled = Boolean(state.syncRange?.loading);
+    refreshBtn.textContent = state.syncRange?.loading ? '…' : '↻';
+  }
+  if (rangeMeta) {
+    if (state.syncRange?.loading) {
+      rangeMeta.textContent = 'Carregant pàgines de Supabase…';
+    } else {
+      const truncTxt = state.syncRange?.truncated ? ' · Límit màx. seguretat assolit' : '';
+      rangeMeta.textContent = `${state.incidents.length} inc. · ${state.sightings.length} visuals carregades${truncTxt}`;
+    }
   }
 
   // Comptadors Actius / Tots / Arxivats

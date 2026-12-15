@@ -5,7 +5,7 @@
  * - Suporta catàleg dinàmic de torres (`fixed_points`), fusió d'incidents i gestió de personal (`profiles`).
  * @project Guaita31T
  * @module services/sync-service
- * @version 3.3.6
+ * @version 3.3.7
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -17,7 +17,8 @@ import {
   notifyState,
   generateUuid,
   generateNextIncidentCode,
-  getUnassignedSightings
+  getUnassignedSightings,
+  resolveDateRangeWindow
 } from '../core/state.js';
 import { TOWERS_CATALOG, normalizeTowerRecord } from '../data/towers-catalog.js';
 import { offlineStorage } from './storage-offline.js';
@@ -48,6 +49,49 @@ function triggerIncomingAlert(isNewSighting) {
   if (!isNewSighting) return;
   state.lastIncomingSightingTs = Date.now();
   audioAlert.playIncomingSightingTone();
+}
+
+export const SUPABASE_PAGE_SIZE = 1000;
+export const SUPABASE_MAX_PAGES = 50;
+export const SUPABASE_IN_CHUNK_SIZE = 100;
+
+/**
+ * Divideix una llista gran en blocs de mida controlada per consultes `.in(...)` i Storage batch.
+ */
+export function chunkArray(items = [], chunkSize = SUPABASE_IN_CHUNK_SIZE) {
+  const size = Math.max(1, Math.floor(chunkSize));
+  const out = [];
+  for (let i = 0; i < items.length; i += size) {
+    out.push(items.slice(i, i + size));
+  }
+  return out;
+}
+
+/**
+ * Paginador real per a Supabase PostgREST (que limita les respostes a 1.000 files per defecte).
+ * Executa `queryFactory(from, to)` en blocs fins a esgotar resultats o assolir `maxPages`.
+ */
+export async function fetchAllPages(
+  queryFactory,
+  { pageSize = SUPABASE_PAGE_SIZE, maxPages = SUPABASE_MAX_PAGES } = {}
+) {
+  const rows = [];
+  let truncated = false;
+  for (let page = 0; page < maxPages; page++) {
+    const from = page * pageSize;
+    const to = from + pageSize - 1;
+    const { data, error } = await queryFactory(from, to);
+    if (error) throw error;
+    const batch = Array.isArray(data) ? data : [];
+    rows.push(...batch);
+    if (batch.length < pageSize) {
+      break;
+    }
+    if (page === maxPages - 1) {
+      truncated = true;
+    }
+  }
+  return { rows, truncated };
 }
 
 /* ============================================================================
@@ -112,6 +156,8 @@ class SimulatorAdapter {
     if (savedSettings && typeof savedSettings === 'object') {
       state.appSettings = { ...state.appSettings, ...savedSettings, source: 'simulator' };
     }
+    const simWindow = resolveDateRangeWindow(state.syncRange.preset || 'campaign_year', state.syncRange);
+    state.syncRange = { ...state.syncRange, ...simWindow, loading: false, lastSyncedAt: new Date().toISOString(), truncated: false };
     if (!state.selectedIncidentId && state.incidents.length > 0) {
       state.selectedIncidentId = state.incidents[0].id;
     }
@@ -318,6 +364,19 @@ class SimulatorAdapter {
   async getSystemAuditLog(limit = 6) {
     const rows = await offlineStorage.getAuditEntriesByIncident(null);
     return rows.filter((e) => e.action === 'APP_SETTING_CHANGED').slice(0, limit);
+  }
+
+  async setSyncRange({ preset = 'campaign_year', customFrom = '', customTo = '' } = {}) {
+    const win = resolveDateRangeWindow(preset, { customFrom, customTo });
+    state.syncRange = {
+      ...state.syncRange,
+      ...win,
+      loading: false,
+      lastSyncedAt: new Date().toISOString(),
+      truncated: false
+    };
+    notifyState('sync_range_changed');
+    return state.syncRange;
   }
 
   async applyIncidentLocal(incident, shouldBroadcast = true) {
@@ -549,6 +608,7 @@ class SupabaseAdapter {
     this.mode = 'supabase';
     this.realtimeChannel = null;
     this.profileCallsignCache = new Map();
+    this.signedPhotoCache = new Map(); // path -> { url, expiresAt }
   }
 
   dbToUiIncident(row) {
@@ -597,11 +657,70 @@ class SupabaseAdapter {
   async resolveSignedPhoto(photoPath) {
     if (!photoPath) return null;
     if (photoPath.startsWith('data:') || photoPath.startsWith('http')) return photoPath;
+    const cached = this.signedPhotoCache.get(photoPath);
+    if (cached && cached.expiresAt > Date.now() + 60000) {
+      return cached.url;
+    }
     const sb = getSupabaseClient();
     const { data } = await sb.storage
       .from(SUPABASE_CONFIG.photoBucket)
       .createSignedUrl(photoPath, SUPABASE_CONFIG.signedUrlTtlSeconds);
-    return data?.signedUrl || null;
+    const url = data?.signedUrl || null;
+    if (url) {
+      this.signedPhotoCache.set(photoPath, {
+        url,
+        expiresAt: Date.now() + SUPABASE_CONFIG.signedUrlTtlSeconds * 1000
+      });
+    }
+    return url;
+  }
+
+  async hydrateSightingsBatch(rows = []) {
+    if (!rows.length) return [];
+    const sb = getSupabaseClient();
+    const now = Date.now();
+    const ttlMs = SUPABASE_CONFIG.signedUrlTtlSeconds * 1000;
+    const uncachedPaths = new Set();
+
+    for (const r of rows) {
+      const p = r.photo_path;
+      if (!p || p.startsWith('data:') || p.startsWith('http')) continue;
+      const cached = this.signedPhotoCache.get(p);
+      if (!cached || cached.expiresAt <= now + 60000) {
+        uncachedPaths.add(p);
+      }
+    }
+
+    if (sb && uncachedPaths.size > 0 && typeof sb.storage.from(SUPABASE_CONFIG.photoBucket).createSignedUrls === 'function') {
+      const chunks = chunkArray(Array.from(uncachedPaths), 100);
+      await Promise.all(
+        chunks.map(async (pathsChunk) => {
+          try {
+            const { data } = await sb.storage
+              .from(SUPABASE_CONFIG.photoBucket)
+              .createSignedUrls(pathsChunk, SUPABASE_CONFIG.signedUrlTtlSeconds);
+            for (const item of data || []) {
+              if (item?.path && item?.signedUrl) {
+                this.signedPhotoCache.set(item.path, {
+                  url: item.signedUrl,
+                  expiresAt: now + ttlMs
+                });
+              }
+            }
+          } catch (err) {
+            console.warn('[Storage] Batch signed URL fallback:', err?.message || err);
+          }
+        })
+      );
+    }
+
+    return rows.map((row) => {
+      const p = row.photo_path;
+      if (!p) return { ...row, photo_data: null };
+      if (p.startsWith('data:') || p.startsWith('http')) return { ...row, photo_data: p };
+      const cached = this.signedPhotoCache.get(p);
+      return { ...row, photo_data: cached?.url || null };
+    });
   }
 
   async uploadPhotoIfNeeded(sighting) {
@@ -969,13 +1088,21 @@ class SupabaseAdapter {
   }
 
   async bootstrap() {
-    const [savedTheme, savedDecl, outbox] = await Promise.all([
+    const [savedTheme, savedDecl, savedSyncRange, outbox] = await Promise.all([
       offlineStorage.getMeta('theme'),
       offlineStorage.getMeta('declinationDeg'),
+      offlineStorage.getMeta('sync_range'),
       offlineStorage.getOutbox()
     ]);
     if (savedTheme) state.theme = savedTheme;
     if (savedDecl != null) state.declinationDeg = Number(savedDecl);
+    if (savedSyncRange && typeof savedSyncRange === 'object') {
+      const win = resolveDateRangeWindow(savedSyncRange.preset || 'campaign_year', savedSyncRange);
+      state.syncRange = { ...state.syncRange, ...win };
+    } else {
+      const win = resolveDateRangeWindow('campaign_year');
+      state.syncRange = { ...state.syncRange, ...win };
+    }
     state.offlineQueueCount = outbox.length;
 
     await authService.init();
@@ -1017,31 +1144,156 @@ class SupabaseAdapter {
     }
   }
 
-  async pullRemoteSnapshot() {
+  async setSyncRange({ preset = 'campaign_year', customFrom = '', customTo = '' } = {}) {
+    const win = resolveDateRangeWindow(preset, { customFrom, customTo });
+    state.syncRange = { ...state.syncRange, ...win };
+    await offlineStorage.saveMeta('sync_range', {
+      preset: win.preset,
+      customFrom: win.customFrom,
+      customTo: win.customTo
+    }).catch(() => {});
+    if (navigator.onLine && authService.isAuthenticatedStaff()) {
+      await this.pullRemoteSnapshot(win);
+    } else {
+      notifyState('sync_range_changed');
+    }
+    return state.syncRange;
+  }
+
+  async pullRemoteSnapshot(rangeOverride = null) {
     const sb = getSupabaseClient();
     if (!sb || !authService.isAuthenticatedStaff()) return;
 
-    const [{ data: incRows }, { data: sightRows }] = await Promise.all([
-      sb.from('incidents').select('*').order('created_at', { ascending: false }).limit(150),
-      sb.from('sightings').select('*').order('captured_at', { ascending: false }).limit(500)
-    ]);
+    const win = rangeOverride
+      ? resolveDateRangeWindow(rangeOverride.preset, rangeOverride)
+      : resolveDateRangeWindow(state.syncRange?.preset || 'campaign_year', state.syncRange);
 
-    await this.loadTowers();
+    state.syncRange = { ...state.syncRange, ...win, loading: true };
+    notifyState('sync_range_loading');
 
-    state.incidents = (incRows || []).map((r) => this.dbToUiIncident(r));
-    state.sightings = await Promise.all((sightRows || []).map((r) => this.hydrateSighting(r)));
+    try {
+      const hasDateBounds = Boolean(win.fromIso || win.toIso);
+      let anyTruncated = false;
 
-    if (!state.selectedIncidentId && state.incidents.length > 0) {
-      state.selectedIncidentId = state.incidents[0].id;
+      // 1. Incidents del període seleccionat (paginat de 1.000 en 1.000)
+      const periodIncRes = await fetchAllPages((from, to) => {
+        let q = sb.from('incidents').select('*').order('created_at', { ascending: false });
+        if (win.fromIso) q = q.gte('created_at', win.fromIso);
+        if (win.toIso) q = q.lte('created_at', win.toIso);
+        return q.range(from, to);
+      });
+      if (periodIncRes.truncated) anyTruncated = true;
+
+      // 2. Garantia operativa: baixar SEMPRE tots els incidents actius encara que fossin anteriors al període
+      let activeIncRows = [];
+      if (hasDateBounds) {
+        const activeRes = await fetchAllPages((from, to) =>
+          sb
+            .from('incidents')
+            .select('*')
+            .not('status', 'in', '(tancat,falsa_alarma)')
+            .order('created_at', { ascending: false })
+            .range(from, to)
+        );
+        activeIncRows = activeRes.rows;
+        if (activeRes.truncated) anyTruncated = true;
+      }
+
+      const incMap = new Map();
+      for (const row of [...activeIncRows, ...periodIncRes.rows]) {
+        if (row?.id && !incMap.has(row.id)) incMap.set(row.id, row);
+      }
+      const mergedIncRows = Array.from(incMap.values()).sort(
+        (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+      );
+      const incidentIds = mergedIncRows.map((r) => r.id);
+
+      // 3. Visuals 100% coherents (ZERO incidents orfes):
+      //    a) Totes les visuals vinculades als incidents carregats (en blocs de 100 IDs + paginació)
+      //    b) Totes les visuals pendents a safata (incident_id IS NULL i no descartades)
+      //    c) Visuals descartades sense incident dins del rang temporal seleccionat
+      const idChunks = chunkArray(incidentIds, SUPABASE_IN_CHUNK_SIZE);
+
+      const linkedPromises = idChunks.map((idBatch) =>
+        fetchAllPages((from, to) =>
+          sb
+            .from('sightings')
+            .select('*')
+            .in('incident_id', idBatch)
+            .order('captured_at', { ascending: false })
+            .range(from, to)
+        )
+      );
+
+      const inboxPromise = fetchAllPages((from, to) =>
+        sb
+          .from('sightings')
+          .select('*')
+          .is('incident_id', null)
+          .neq('validation_status', 'descartada')
+          .order('captured_at', { ascending: false })
+          .range(from, to)
+      );
+
+      const discardedArchivePromise = fetchAllPages((from, to) => {
+        let q = sb
+          .from('sightings')
+          .select('*')
+          .is('incident_id', null)
+          .eq('validation_status', 'descartada')
+          .order('captured_at', { ascending: false });
+        if (win.fromIso) q = q.gte('captured_at', win.fromIso);
+        if (win.toIso) q = q.lte('captured_at', win.toIso);
+        return q.range(from, to);
+      });
+
+      const [linkedResults, inboxRes, discardedRes] = await Promise.all([
+        Promise.all(linkedPromises),
+        inboxPromise,
+        discardedArchivePromise
+      ]);
+
+      const sightMap = new Map();
+      const collectSightings = (res) => {
+        if (res.truncated) anyTruncated = true;
+        for (const r of res.rows) {
+          if (r?.id && !sightMap.has(r.id)) sightMap.set(r.id, r);
+        }
+      };
+      linkedResults.forEach(collectSightings);
+      collectSightings(inboxRes);
+      collectSightings(discardedRes);
+
+      const mergedSightRows = Array.from(sightMap.values()).sort(
+        (a, b) => new Date(b.captured_at || 0).getTime() - new Date(a.captured_at || 0).getTime()
+      );
+
+      await this.loadTowers();
+
+      state.incidents = mergedIncRows.map((r) => this.dbToUiIncident(r));
+      state.sightings = await this.hydrateSightingsBatch(mergedSightRows);
+
+      if (!state.selectedIncidentId || !state.incidents.some((i) => i.id === state.selectedIncidentId)) {
+        state.selectedIncidentId = state.incidents[0]?.id || null;
+      }
+
+      await offlineStorage.replaceOperationalSnapshot(state.incidents, state.sightings);
+
+      state.syncRange = {
+        ...state.syncRange,
+        ...win,
+        loading: false,
+        lastSyncedAt: new Date().toISOString(),
+        truncated: anyTruncated
+      };
+
+      recomputeAllTriangulations();
+      notifyState('supabase_snapshot');
+    } catch (err) {
+      state.syncRange = { ...state.syncRange, loading: false };
+      notifyState('sync_range_error');
+      throw err;
     }
-
-    await Promise.all([
-      ...state.incidents.map((i) => offlineStorage.saveIncident(i)),
-      ...state.sightings.map((s) => offlineStorage.saveSighting(s))
-    ]);
-
-    recomputeAllTriangulations();
-    notifyState('supabase_snapshot');
   }
 
   subscribeRealtime() {
@@ -1501,6 +1753,7 @@ class DemoSandboxAdapter {
         towers: structuredClone(state.towers),
         profiles: structuredClone(state.profiles),
         appSettings: structuredClone(state.appSettings),
+        syncRange: structuredClone(state.syncRange),
         selectedIncidentId: state.selectedIncidentId,
         activeSectorFilter: state.activeSectorFilter,
         activeComarcaFilter: state.activeComarcaFilter,
@@ -1527,6 +1780,14 @@ class DemoSandboxAdapter {
     state.activeStatusScope = 'ACTIVE';
     state.activeSightingsTab = 'validada';
     state.selectedIncidentId = payload.selectedIncidentId || state.incidents[0]?.id || null;
+    state.syncRange = {
+      ...state.syncRange,
+      ...resolveDateRangeWindow('all'),
+      label: 'Escenaris Mode Demo',
+      loading: false,
+      lastSyncedAt: new Date().toISOString(),
+      truncated: false
+    };
 
     recomputeAllTriangulations();
     notifyState('demo_loaded');
@@ -1542,6 +1803,7 @@ class DemoSandboxAdapter {
       state.towers = this.snapshot.towers;
       state.profiles = this.snapshot.profiles;
       if (this.snapshot.appSettings) state.appSettings = this.snapshot.appSettings;
+      if (this.snapshot.syncRange) state.syncRange = this.snapshot.syncRange;
       state.selectedIncidentId = this.snapshot.selectedIncidentId;
       state.activeSectorFilter = this.snapshot.activeSectorFilter;
       state.activeComarcaFilter = this.snapshot.activeComarcaFilter;
@@ -1728,6 +1990,19 @@ class DemoSandboxAdapter {
     return this.auditLog.filter((e) => e.action === 'APP_SETTING_CHANGED').slice(0, limit);
   }
 
+  async setSyncRange({ preset = 'all', customFrom = '', customTo = '' } = {}) {
+    const win = resolveDateRangeWindow(preset, { customFrom, customTo });
+    state.syncRange = {
+      ...state.syncRange,
+      ...win,
+      loading: false,
+      lastSyncedAt: new Date().toISOString(),
+      truncated: false
+    };
+    notifyState('sync_range_changed');
+    return state.syncRange;
+  }
+
   async applyIncidentLocal(incident) {
     const idx = state.incidents.findIndex((i) => i.id === incident.id);
     const prev = idx >= 0 ? state.incidents[idx] : null;
@@ -1883,7 +2158,7 @@ class DemoSandboxAdapter {
     if (!record.incident_id) {
       state.lastIncomingSightingTs = Date.now();
       try {
-        audioAlert.playIncomingTone();
+        audioAlert.playIncomingSightingTone();
       } catch {}
     }
     await this.applySightingLocal(record);

@@ -3,7 +3,7 @@
  * i sanejament de catàleg de torres (normalizeTowerRecord, parseTowersCsv).
  * Execució: node --test tests/sensors-and-data.test.mjs
  * @project Guaita31T
- * @version 3.3.6
+ * @version 3.3.7
  */
 
 import test from 'node:test';
@@ -364,8 +364,8 @@ test('11. parseStaffCsv + buildStaffCsvTemplate: suporta plantilla Excel en cata
   assert.equal(rows[2].is_active, false);
 });
 
-test('12. Configuració pre-auditoria v3.3.6: versió unificada, portal ciutadà desactivat i codi base sense claus', () => {
-  assert.equal(APP_VERSION, '3.3.6');
+test('12. Configuració pre-auditoria v3.3.7: versió unificada, portal ciutadà desactivat i codi base sense claus', () => {
+  assert.equal(APP_VERSION, '3.3.7');
   assert.equal(FEATURE_FLAGS.citizenPortalEnabled, false);
   assert.equal(FEATURE_FLAGS.staffAdminEdgeFunctionName, 'manage-staff-users');
   // Sense env.js carregat a Node, el codi base no conté credencials hardcodejades
@@ -383,4 +383,51 @@ test('13. Control del Portal Ciutadà: validació de frase de confirmació i est
   assert.equal(matchesCitizenPortalConfirmPhrase('  activar   portal ciutadà  '), true);
   assert.equal(matchesCitizenPortalConfirmPhrase('ACTIVAR'), false);
   assert.equal(matchesCitizenPortalConfirmPhrase(''), false);
+});
+
+test('14. Paginació real (>1000 registres), chunking i finestres de campanya/dates (v3.3.7)', async () => {
+  const { resolveDateRangeWindow, isTimestampInWindow } = await import('../js/core/state.js');
+  const { fetchAllPages, chunkArray } = await import('../js/services/sync-service.js');
+
+  const refNow = new Date('2026-07-15T12:00:00.000Z');
+  const yCur = resolveDateRangeWindow('campaign_year', { now: refNow });
+  assert.equal(yCur.label, 'Campanya 2026');
+  assert.equal(yCur.fromIso, '2026-01-01T00:00:00.000Z');
+  assert.equal(yCur.toIso, '2026-12-31T23:59:59.999Z');
+  assert.equal(isTimestampInWindow('2026-08-01T10:00:00.000Z', yCur), true);
+  assert.equal(isTimestampInWindow('2025-08-01T10:00:00.000Z', yCur), false);
+
+  const yPrev = resolveDateRangeWindow('prev_year', { now: refNow });
+  assert.equal(yPrev.label, 'Campanya 2025');
+
+  const customSwapped = resolveDateRangeWindow('custom', {
+    customFrom: '2026-09-30',
+    customTo: '2026-06-01'
+  });
+  assert.equal(customSwapped.customFrom, '2026-06-01');
+  assert.equal(customSwapped.customTo, '2026-09-30');
+  assert.equal(customSwapped.label, '2026-06-01 → 2026-09-30');
+
+  const allWin = resolveDateRangeWindow('all', { now: refNow });
+  assert.equal(allWin.fromIso, null);
+  assert.equal(allWin.toIso, null);
+  assert.equal(isTimestampInWindow('2021-07-10T12:00:00.000Z', allWin), true);
+
+  // Simula una campanya amb 2.350 visuals (superant el límit de 500 i el màxim PostgREST de 1.000)
+  const fakeTable = Array.from({ length: 2350 }, (_, idx) => ({ id: `s-${idx + 1}` }));
+  let calls = 0;
+  const { rows, truncated } = await fetchAllPages(async (from, to) => {
+    calls++;
+    return { data: fakeTable.slice(from, to + 1), error: null };
+  }, { pageSize: 1000, maxPages: 10 });
+
+  assert.equal(rows.length, 2350);
+  assert.equal(calls, 3);
+  assert.equal(truncated, false);
+
+  // Chunking de 245 IDs d'incidents en blocs de 100 -> [100, 100, 45]
+  const chunks = chunkArray(Array.from({ length: 245 }, (_, i) => i), 100);
+  assert.equal(chunks.length, 3);
+  assert.equal(chunks[0].length, 100);
+  assert.equal(chunks[2].length, 45);
 });

@@ -4,7 +4,7 @@
  * finestretes explicatives i focus visual (spotlight) sobre cada element de la Sala de Control.
  * @project Guaita31T
  * @module ui/demo-tour
- * @version 3.3.6
+ * @version 3.3.7
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
