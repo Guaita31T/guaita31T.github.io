@@ -4,10 +4,10 @@
  * de distància i rumb UTM, selector de punt al mapa, raigs i el·lipse d'incertesa al 95%.
  * @project Guaita31T
  * @module map/map-engine
- * @version 3.3.0
+ * @version 3.3.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
- * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
+ * @license Propietària — Obra original protegida per la LPI (preparada per a inscripció al RPI).
  */
 
 import {
@@ -456,13 +456,14 @@ export class MapEngine {
       const cutTxt = Number.isFinite(tri.maxCutAngleDeg) ? `${tri.maxCutAngleDeg.toFixed(1)}°` : '—';
       const uncTxt = Number.isFinite(tri.uncertaintyRadiusM) ? `±${tri.uncertaintyRadiusM} m` : '—';
 
-      L.circleMarker([tri.lat, tri.lon], {
-        radius: 9,
-        color: '#FFFFFF',
-        weight: 3,
-        fillColor: strokeColor,
-        fillOpacity: 1
-      })
+      const beaconIcon = L.divIcon({
+        className: 'map-focus-beacon',
+        html: `<div class="map-focus-ring" style="border-color:${strokeColor};"></div><div class="map-focus-ring map-focus-ring-2" style="border-color:${strokeColor};"></div><div class="map-focus-core" style="background:${strokeColor};"></div>`,
+        iconSize: [28, 28],
+        iconAnchor: [14, 14]
+      });
+
+      L.marker([tri.lat, tri.lon], { icon: beaconIcon, zIndexOffset: 900 })
         .bindPopup(
           `<strong>${isPrelim ? 'TRIANGULACIÓ PRELIMINAR (NO CONFIRMADA)' : 'TRIANGULACIÓ OFICIAL'}</strong><br>
            ${escapeHtml(incident.title)}<br>

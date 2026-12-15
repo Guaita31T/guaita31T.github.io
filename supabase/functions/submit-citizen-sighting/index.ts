@@ -15,9 +15,10 @@
  *   supabase functions deploy submit-citizen-sighting --no-verify-jwt
  *
  * @project Guaita31T
- * @version 3.3.0
+ * @version 3.3.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
+ * @license Propietària — Obra original protegida per la LPI (preparada per a inscripció al RPI).
  */
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';

@@ -4,10 +4,10 @@
  * finestretes explicatives i focus visual (spotlight) sobre cada element de la Sala de Control.
  * @project Guaita31T
  * @module ui/demo-tour
- * @version 3.3.0
+ * @version 3.3.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
- * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
+ * @license Propietària — Obra original protegida per la LPI (preparada per a inscripció al RPI).
  */
 
 import { state, getAllTowers, notifyState, generateUuid } from '../core/state.js';
@@ -567,6 +567,9 @@ function renderTourStep() {
         </div>
       `;
 
+      popover.classList.remove('demo-popover-enter');
+      void popover.offsetWidth;
+      popover.classList.add('demo-popover-enter');
       positionTourElements(step);
 
       document.getElementById('demo-tour-x').onclick = () => closeDemoTour();
@@ -670,6 +673,7 @@ export async function exitDemoMode() {
   closeDemoTour();
   mapEngine.setRadarMode(false);
   if (!state.demoMode) return;
+  state.role = 'coord';
   await syncService.exitDemoSandbox();
   showToast('Has sortit del Mode Demo. Dades reals restaurades.');
 }

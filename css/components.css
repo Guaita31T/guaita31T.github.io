@@ -1085,3 +1085,430 @@ input, select, textarea {
   gap: 8px;
   margin-top: 4px;
 }
+
+/* ============================================================================
+ * SUITE D'ANIMACIONS TÀCTIQUES, MICRO-INTERACCIONS I MODE DEMO (v3.3.1)
+ * ========================================================================== */
+:root {
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@keyframes panelReveal {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes cardRise {
+  from { opacity: 0; transform: translateY(8px) scale(0.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes backdropFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes modalPopIn {
+  from { opacity: 0; transform: translateY(14px) scale(0.95); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes toastSlideIn {
+  from { opacity: 0; transform: translateX(28px) scale(0.96); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+@keyframes toastSlideOut {
+  from { opacity: 1; transform: translateX(0) scale(1); }
+  to { opacity: 0; transform: translateX(28px) scale(0.96); }
+}
+
+@keyframes toastProgress {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+@keyframes liveDotPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.7); }
+  60% { box-shadow: 0 0 0 6px rgba(34, 197, 94, 0); }
+}
+
+@keyframes pendingTabPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(217, 119, 6, 0.45); }
+  50% { box-shadow: 0 0 0 4px rgba(217, 119, 6, 0); }
+}
+
+@keyframes spotlightPulse {
+  0%, 100% { box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.72), 0 0 18px rgba(245, 158, 11, 0.45); }
+  50% { box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.72), 0 0 32px rgba(245, 158, 11, 0.85); }
+}
+
+@keyframes popoverStepIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes shimmerSlide {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+@keyframes confirmRipple {
+  0% { transform: scale(0.82); opacity: 0.7; }
+  100% { transform: scale(1.65); opacity: 0; }
+}
+
+@keyframes drawCircle {
+  from { stroke-dashoffset: 70; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes drawTick {
+  from { stroke-dashoffset: 26; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes mapBeaconSonar {
+  0% { transform: translate(-50%, -50%) scale(0.55); opacity: 0.92; }
+  100% { transform: translate(-50%, -50%) scale(2.45); opacity: 0; }
+}
+
+@keyframes radarSweepSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes radarBeaconPulse {
+  0% { stroke-opacity: 0.95; transform: scale(1); }
+  100% { stroke-opacity: 0; transform: scale(3.2); }
+}
+
+@keyframes bannerDropIn {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes gpsOkPop {
+  0% { opacity: 0; transform: scale(0.94); }
+  65% { opacity: 1; transform: scale(1.015); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+/* Panells de vista i targetes */
+.view-panel.active {
+  animation: panelReveal 0.28s var(--ease-spring) both;
+}
+
+.card,
+.sub-card,
+.kpi-card {
+  transition: border-color 0.2s var(--ease-smooth), box-shadow 0.22s var(--ease-smooth), transform 0.2s var(--ease-spring);
+}
+
+.kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+}
+
+/* Logotip i indicador live */
+.brand-badge {
+  transition: transform 0.28s var(--ease-spring), box-shadow 0.25s var(--ease-smooth);
+}
+.brand:hover .brand-badge {
+  transform: scale(1.06) rotate(-3deg);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+
+.pill-online {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pill-online::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22C55E;
+  display: inline-block;
+  animation: liveDotPulse 2s ease-out infinite;
+}
+
+/* Botons i pills amb resposta tàctil spring */
+.btn {
+  transition: transform 0.16s var(--ease-spring), box-shadow 0.2s var(--ease-smooth), background-color 0.18s ease, border-color 0.18s ease, filter 0.18s ease;
+}
+.btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+}
+.btn:active:not(:disabled) {
+  transform: translateY(0) scale(0.97);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12);
+}
+
+.choice-pill {
+  transition: transform 0.16s var(--ease-spring), background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.2s ease;
+}
+.choice-pill:hover {
+  transform: translateY(-1px);
+}
+.choice-pill:active {
+  transform: scale(0.95);
+}
+.choice-pill.selected {
+  box-shadow: 0 3px 10px rgba(27, 67, 50, 0.24);
+}
+
+.scope-tab,
+.sighting-tab,
+.role-tab {
+  transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease, transform 0.15s var(--ease-spring), box-shadow 0.2s ease;
+}
+.sighting-tab.has-pending:not(.active) {
+  animation: pendingTabPulse 2.1s ease-in-out infinite;
+}
+
+/* Llista d'incidents i targetes de visuals */
+.incident-item {
+  transition: transform 0.18s var(--ease-spring), border-color 0.18s ease, box-shadow 0.22s ease, background-color 0.18s ease;
+  animation: cardRise 0.24s var(--ease-spring) both;
+}
+.incident-item:hover {
+  transform: translateX(3px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.1);
+}
+.incident-item.selected {
+  transform: translateX(3px);
+}
+
+.sighting-card {
+  transition: transform 0.18s var(--ease-spring), box-shadow 0.2s ease, border-color 0.18s ease;
+  animation: cardRise 0.22s var(--ease-spring) both;
+}
+.sighting-card:hover {
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1);
+}
+
+/* Modals amb desenfocament i pop-in */
+.modal-backdrop:not(.hidden) {
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  animation: backdropFadeIn 0.2s ease both;
+}
+.modal-backdrop:not(.hidden) .modal-card,
+#auth-modal:not(.hidden) .card,
+#dispatch-modal:not(.hidden) .card {
+  animation: modalPopIn 0.26s var(--ease-spring) both;
+}
+#auth-modal:not(.hidden),
+#dispatch-modal:not(.hidden) {
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  animation: backdropFadeIn 0.2s ease both;
+}
+
+/* Toasts amb entrada, sortida i barra de progrés */
+.toast {
+  position: relative;
+  overflow: hidden;
+  animation: toastSlideIn 0.28s var(--ease-spring) both;
+}
+.toast::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2.5px;
+  background: var(--amber);
+  transform-origin: left center;
+  animation: toastProgress 3.6s linear forwards;
+}
+.toast.toast-leaving {
+  animation: toastSlideOut 0.24s var(--ease-smooth) forwards;
+}
+
+/* Pantalla de confirmació amb check dibuixat + ripple */
+.confirm-screen:not(.hidden) {
+  animation: backdropFadeIn 0.22s ease both;
+}
+.confirm-screen:not(.hidden) .confirm-icon {
+  position: relative;
+}
+.confirm-screen:not(.hidden) .confirm-icon::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 2.5px solid currentColor;
+  opacity: 0;
+  animation: confirmRipple 0.9s var(--ease-spring) 0.12s forwards;
+}
+.confirm-screen:not(.hidden) .confirm-check-circle {
+  stroke-dasharray: 70;
+  stroke-dashoffset: 70;
+  animation: drawCircle 0.55s var(--ease-spring) 0.08s forwards;
+}
+.confirm-screen:not(.hidden) .confirm-check-tick {
+  stroke-dasharray: 26;
+  stroke-dashoffset: 26;
+  animation: drawTick 0.34s var(--ease-spring) 0.42s forwards;
+}
+.confirm-screen:not(.hidden) .confirm-title {
+  animation: cardRise 0.32s var(--ease-spring) 0.12s both;
+}
+.confirm-screen:not(.hidden) .confirm-subtitle {
+  animation: cardRise 0.32s var(--ease-spring) 0.18s both;
+}
+.confirm-screen:not(.hidden) .confirm-summary {
+  animation: cardRise 0.34s var(--ease-spring) 0.24s both;
+}
+.confirm-screen:not(.hidden) .confirm-actions {
+  animation: cardRise 0.34s var(--ease-spring) 0.3s both;
+}
+
+/* Wizard ciutadà */
+.citizen-card {
+  animation: cardRise 0.28s var(--ease-spring) both;
+}
+.gps-ok-banner {
+  animation: gpsOkPop 0.34s var(--ease-spring) both;
+}
+
+/* Balisa tàctica polsant del focus sobre el mapa Leaflet */
+.map-focus-beacon {
+  background: transparent;
+  border: none;
+}
+.map-focus-core {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2.8px solid #FFFFFF;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.5);
+}
+.map-focus-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2.5px solid #C8102E;
+  pointer-events: none;
+  animation: mapBeaconSonar 2s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+}
+.map-focus-ring-2 {
+  animation-delay: 1s;
+}
+
+/* Radar Vectorial Offline SVG */
+.radar-svg-root {
+  animation: backdropFadeIn 0.25s ease both;
+}
+.radar-sweep-arm {
+  animation: radarSweepSpin 8s linear infinite;
+  pointer-events: none;
+}
+.radar-beacon-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: radarBeaconPulse 2.2s ease-out infinite;
+  pointer-events: none;
+}
+.radar-beacon-pulse-2 {
+  animation-delay: 1.1s;
+}
+
+/* Mode Demo: banners, spotlight, popover i selector de perfil simulat */
+.demo-banner:not(.hidden) {
+  animation: bannerDropIn 0.28s var(--ease-spring) both;
+}
+.demo-inline-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: var(--amber-soft);
+  border: 1.5px solid var(--amber);
+  color: var(--text);
+  font-size: 0.79rem;
+  animation: bannerDropIn 0.26s var(--ease-spring) both;
+}
+.demo-tour-spotlight {
+  transition: left 0.32s var(--ease-spring), top 0.32s var(--ease-spring), width 0.32s var(--ease-spring), height 0.32s var(--ease-spring), opacity 0.2s ease;
+  animation: spotlightPulse 2.2s ease-in-out infinite;
+}
+.demo-tour-popover {
+  transition: left 0.28s var(--ease-spring), top 0.28s var(--ease-spring);
+}
+.demo-tour-popover.demo-popover-enter {
+  animation: popoverStepIn 0.26s var(--ease-spring) both;
+}
+.demo-progress-fill {
+  background: linear-gradient(90deg, var(--brand-red) 0%, #EF4444 50%, var(--brand-red) 100%);
+  background-size: 200% 100%;
+  transition: width 0.32s var(--ease-spring);
+  animation: shimmerSlide 2.6s linear infinite;
+}
+
+.demo-role-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.demo-role-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  transition: transform 0.16s var(--ease-spring), border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.2s ease;
+}
+.demo-role-btn strong {
+  font-size: 0.84rem;
+}
+.demo-role-btn span {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.demo-role-btn:hover {
+  transform: translateY(-1px);
+  border-color: var(--forest-green);
+}
+.demo-role-btn.selected {
+  border-color: var(--forest-green);
+  background: var(--forest-green-soft);
+  box-shadow: 0 0 0 2px rgba(27, 67, 50, 0.22);
+}
+.demo-role-btn.selected strong {
+  color: var(--forest-green);
+}
+
+/* Accessibilitat: respecta preferència del sistema per reduir moviment */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

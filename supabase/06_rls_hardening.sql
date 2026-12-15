@@ -2,10 +2,10 @@
 -- Guaita31T — Enduriment de seguretat RLS, immutabilitat forense i suport IP-hash
 -- Script incremental i 100% re-executable a Supabase -> SQL Editor.
 -- @project Guaita31T
--- @version 3.3.0
+-- @version 3.3.1
 -- @author Lluís Calsina Pipó - Guaita31T
 -- @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
--- @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
+-- @license Propietària — Obra original protegida per la LPI (preparada per a inscripció al RPI).
 -- =============================================================================
 
 -- 1. Columna opcional ip_hash a public.sightings i índex parcial per a rate-limit per IP

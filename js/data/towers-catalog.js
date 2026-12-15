@@ -3,10 +3,10 @@
  * (12 xarxa Collserola/AMB + 9 xarxa DIBA en ETRS89 UTM 31T) i opcions de descripció de columna de fum.
  * @project Guaita31T
  * @module data/towers-catalog
- * @version 3.3.0
+ * @version 3.3.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
- * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
+ * @license Propietària — Obra original protegida per la LPI (preparada per a inscripció al RPI).
  */
 
 import { latLonToUtm31T, utm31TToLatLon } from '../core/geo-math.js';

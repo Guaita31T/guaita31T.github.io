@@ -4,10 +4,10 @@
  * i enviament directe a la safata d'entrada de Sala de Control (l'agrupació la fa Coordinació).
  * @project Guaita31T
  * @module ui/field-view
- * @version 3.3.0
+ * @version 3.3.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
- * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
+ * @license Propietària — Obra original protegida per la LPI (preparada per a inscripció al RPI).
  */
 
 import { state, notifyState, getActiveTowers, getTowerByIdFromState } from '../core/state.js';
@@ -118,11 +118,19 @@ export function renderFieldView() {
     return;
   }
 
-  const lockProfileFields = syncService.mode === 'supabase' && !authService.isCoordinator();
+  const lockProfileFields = !state.demoMode && syncService.mode === 'supabase' && !authService.isCoordinator();
   const safePhotoSrc = safeImageSrc(draft.photoData);
+
+  const demoNoticeHtml = state.demoMode
+    ? `<div class="demo-inline-banner" role="status">
+         <span><strong>MODE DEMO:</strong> Les visuals enviades des d'aquí entren a la safata simulada (sense tocar Supabase).</span>
+         <button id="field-back-coord" type="button" class="btn btn-primary btn-sm">Tornar a Coordinació</button>
+       </div>`
+    : '';
 
   container.innerHTML = `
     <div class="mobile-shell">
+      ${demoNoticeHtml}
       <div class="card">
         <div class="card-title">1. Identificació i Posició (ETRS89 UTM 31T)</div>
         <div class="form-grid">
@@ -224,6 +232,13 @@ export function renderFieldView() {
 }
 
 function bindFieldEvents(container) {
+  const backCoordBtn = document.getElementById('field-back-coord');
+  if (backCoordBtn) {
+    backCoordBtn.onclick = () => {
+      state.role = 'coord';
+      notifyState('role_changed');
+    };
+  }
   document.getElementById('f-callsign').onchange = (e) => {
     state.fieldProfile.callsign = e.target.value.trim() || 'AGENT';
   };

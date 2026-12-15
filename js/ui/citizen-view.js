@@ -4,13 +4,13 @@
  * d'ús responsable i enviament) amb pantalla completa de confirmació i accés prioritari al 112.
  * @project Guaita31T
  * @module ui/citizen-view
- * @version 3.3.0
+ * @version 3.3.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
- * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
+ * @license Propietària — Obra original protegida per la LPI (preparada per a inscripció al RPI).
  */
 
-import { state, isClosedStatus } from '../core/state.js';
+import { state, isClosedStatus, notifyState } from '../core/state.js';
 import { magneticToGridAzimuth, formatUtm31T, latLonToUtm31T } from '../core/geo-math.js';
 import { startGpsWatch } from '../hardware/geo-sensor.js';
 import { compassHud } from '../hardware/compass-hud.js';
@@ -208,8 +208,16 @@ export function renderCitizenView() {
       </article>`;
   }
 
+  const demoNoticeHtml = state.demoMode
+    ? `<div class="demo-inline-banner" role="status">
+         <span><strong>MODE DEMO (Vista Ciutadà):</strong> Sense límit de 60 s · Els avisos entren a la safata simulada com a <em>Pendents</em>.</span>
+         <button id="citizen-back-coord" type="button" class="btn btn-primary btn-sm">Tornar a Coordinació</button>
+       </div>`
+    : '';
+
   container.innerHTML = `
     <div class="citizen-shell">
+      ${demoNoticeHtml}
       <div class="emergency-card" role="alert">
         <div class="emergency-card-text">
           <strong>Perill imminent o foc proper a persones?</strong>
@@ -227,6 +235,13 @@ export function renderCitizenView() {
 }
 
 function bindCitizenStepEvents() {
+  const backCoordBtn = document.getElementById('citizen-back-coord');
+  if (backCoordBtn) {
+    backCoordBtn.onclick = () => {
+      state.role = 'coord';
+      notifyState('role_changed');
+    };
+  }
   if (cDraft.step === 1) {
     const gpsBtn = document.getElementById('c-btn-gps');
     if (gpsBtn) {
@@ -341,11 +356,13 @@ function bindCitizenStepEvents() {
       return;
     }
 
-    const last = Number(localStorage.getItem(LAST_SEND_KEY) || 0);
-    const remaining = Math.ceil((RATE_LIMIT_MS - (Date.now() - last)) / 1000);
-    if (remaining > 0) {
-      showToast(`Control anti-spam: espera ${remaining} s abans d'enviar un altre avís.`);
-      return;
+    if (!state.demoMode) {
+      const last = Number(localStorage.getItem(LAST_SEND_KEY) || 0);
+      const remaining = Math.ceil((RATE_LIMIT_MS - (Date.now() - last)) / 1000);
+      if (remaining > 0) {
+        showToast(`Control anti-spam: espera ${remaining} s abans d'enviar un altre avís.`);
+        return;
+      }
     }
 
     sendBtn.disabled = true;
@@ -362,7 +379,7 @@ function bindCitizenStepEvents() {
     const activeInc = state.incidents.find(
       (i) => i.id === state.selectedIncidentId && !isClosedStatus(i.status)
     );
-    const targetIncId = syncService.mode === 'simulator' && activeInc ? activeInc.id : null;
+    const targetIncId = !state.demoMode && syncService.mode === 'simulator' && activeInc ? activeInc.id : null;
 
     try {
       await syncService.pushSighting({
@@ -384,7 +401,7 @@ function bindCitizenStepEvents() {
         photo_data: cDraft.photoData
       });
 
-      localStorage.setItem(LAST_SEND_KEY, String(Date.now()));
+      if (!state.demoMode) localStorage.setItem(LAST_SEND_KEY, String(Date.now()));
       const sentTime = new Date().toLocaleTimeString('ca-ES', { hour: '2-digit', minute: '2-digit' });
       const sentUtm = formatUtm31T(utm.utmX, utm.utmY);
       const sentBearing = `${gridDeg.toFixed(0)}° UTM`;

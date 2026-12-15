@@ -5,10 +5,10 @@
  * safata intel·ligent, suggeriment de torres per ràdio, KML/GeoJSON i auditoria forense.
  * @project Guaita31T
  * @module ui/coord-view
- * @version 3.3.0
+ * @version 3.3.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
- * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
+ * @license Propietària — Obra original protegida per la LPI (preparada per a inscripció al RPI).
  */
 
 import {
@@ -45,7 +45,8 @@ import {
   openTowersManagerModal,
   openStatsModal,
   openStaffManagerModal,
-  openDiscardedArchiveModal
+  openDiscardedArchiveModal,
+  openDemoSightingModal
 } from './coord-modals.js';
 import {
   openDemoCodeModal,
@@ -217,6 +218,7 @@ function buildShell(container) {
         <span><strong>Entorn simulat actiu</strong> · Les accions no modifiquen les dades reals de producció.</span>
       </div>
       <div class="demo-banner-actions">
+        <button id="btn-demo-sim-sight" type="button" class="btn btn-forest btn-sm" title="Injectar una visual de prova de Ciutadà, Agent o Torre">+ Simular visual (Agent / Ciutadà)</button>
         <button id="btn-demo-tour-play" type="button" class="btn btn-primary btn-sm">Tutorial pas a pas</button>
         <button id="btn-demo-reset" type="button" class="btn btn-secondary btn-sm">Reiniciar escenaris</button>
         <button id="btn-demo-exit" type="button" class="btn btn-danger-outline btn-sm">Sortir del Mode Demo</button>
@@ -398,6 +400,7 @@ Quedaran arxivades per auditoria i desapareixeran d'aquesta llista.`
   document.getElementById('btn-tool-staff').onclick = () => openStaffManagerModal();
   document.getElementById('btn-tool-demo').onclick = () => openDemoCodeModal();
   document.getElementById('btn-open-discarded-archive').onclick = () => openDiscardedArchiveModal();
+  document.getElementById('btn-demo-sim-sight').onclick = () => openDemoSightingModal();
   document.getElementById('btn-demo-tour-play').onclick = () => startGuidedDemoTour(0);
   document.getElementById('btn-demo-reset').onclick = () => resetDemoScenarios();
   document.getElementById('btn-demo-exit').onclick = () => exitDemoMode();

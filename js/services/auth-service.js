@@ -3,10 +3,10 @@
  * Vigilant / Agent), amb compte individual per agent i neteja segura en tancar sessió.
  * @project Guaita31T
  * @module services/auth-service
- * @version 3.3.0
+ * @version 3.3.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
- * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
+ * @license Propietària — Obra original protegida per la LPI (preparada per a inscripció al RPI).
  */
 
 import { SUPABASE_CONFIG, FEATURE_FLAGS, hasSupabaseCredentials } from '../config/supabase-config.js';
@@ -200,6 +200,7 @@ export const authService = {
   },
 
   getAllowedViews(syncMode) {
+    if (state.demoMode) return ['coord', 'field', 'citizen'];
     if (syncMode === 'simulator') return FEATURE_FLAGS.citizenPortalEnabled ? ['coord', 'field', 'citizen'] : ['coord', 'field'];
     if (!this.isAuthenticatedStaff()) {
       return FEATURE_FLAGS.citizenPortalEnabled ? ['citizen'] : ['restricted'];

@@ -3,10 +3,10 @@
  * en format SVG vectorial 100% offline i sense dependències externes, + modal QR reutilitzable.
  * @project Guaita31T
  * @module utils/qr-svg
- * @version 3.3.0
+ * @version 3.3.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
- * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
+ * @license Propietària — Obra original protegida per la LPI (preparada per a inscripció al RPI).
  */
 
 const QR_M_SPECS = {

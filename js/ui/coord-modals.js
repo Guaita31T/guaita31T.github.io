@@ -7,10 +7,10 @@
  * - Control de personal / agents sense SQL (public.profiles)
  * @project Guaita31T
  * @module ui/coord-modals
- * @version 3.3.0
+ * @version 3.3.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
- * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
+ * @license Propietària — Obra original protegida per la LPI (preparada per a inscripció al RPI).
  */
 
 import {
@@ -27,6 +27,7 @@ import {
   magneticToGridAzimuth,
   utm31TToLatLon,
   latLonToUtm31T,
+  utmDistanceAndBearing,
   isValidUtm31T,
   formatUtm31T,
   ROLE_PROFILE
@@ -163,7 +164,8 @@ export function openRadioSightingModal(defaultIncidentId = null, prefill = null)
             <select id="r-role">
               <option value="tower" ${draft.role === 'tower' ? 'selected' : ''}>Torre / Guaita fixa (±1.5°)</option>
               <option value="pvi" ${draft.role === 'pvi' ? 'selected' : ''}>Vigilant / Agent (±3°)</option>
-              <option value="park_ranger" ${draft.role === 'park_ranger' ? 'selected' : ''}>Guarda de Parc (±2.5°)</option>
+              <option value="park_ranger" ${draft.role === 'park_ranger' ? 'selected' : ''}>Guarda de Parc (±3°)</option>
+              ${state.demoMode || syncService.mode === 'simulator' ? `<option value="citizen" ${draft.role === 'citizen' ? 'selected' : ''}>Ciutadà (±6° · Pendent)</option>` : ''}
             </select>
           </label>
         </div>
@@ -303,8 +305,8 @@ export function openRadioSightingModal(defaultIncidentId = null, prefill = null)
         convergence_deg: Number(convDeg.toFixed(2)),
         azimuth_grid_deg: Number(gridDeg.toFixed(1)),
         angular_sigma_deg: profile.angularSigmaDeg,
-        validation_status: 'validada',
-        smoke_cant: { alineacions: noteTxt ? `[Ràdio] ${noteTxt}` : 'Visual introduïda per emissora des de Sala de Control' }
+        validation_status: role === 'citizen' ? 'pendent' : 'validada',
+        smoke_cant: { alineacions: noteTxt ? (role === 'citizen' ? noteTxt : `[Ràdio] ${noteTxt}`) : (role === 'citizen' ? 'Avís ciutadà simulat' : 'Visual introduïda per emissora des de Sala de Control') }
       });
 
       if (targetIncId) state.selectedIncidentId = targetIncId;
@@ -1318,3 +1320,321 @@ export function openDiscardedArchiveModal() {
 
   renderArchive();
 }
+
+/* ============================================================================
+ * 7. SIMULADOR MANUAL DE VISUALS EN MODE DEMO (CIUTADÀ / AGENT / TORRE / GUARDA)
+ * ========================================================================== */
+function defaultDemoCallsign(role) {
+  const rnd = Math.floor(100 + Math.random() * 899);
+  if (role === 'citizen') return `CIUTADA-${rnd}`;
+  if (role === 'pvi') return `AG-MN-${String(Math.floor(10 + Math.random() * 89))}`;
+  if (role === 'park_ranger') return `GP-${String(Math.floor(10 + Math.random() * 89))}`;
+  return 'T-OBAC';
+}
+
+export function openDemoSightingModal(prefill = null) {
+  if (!state.demoMode && syncService.mode !== 'simulator') {
+    showToast('Activa el Mode Demo per simular visuals de prova.');
+    return;
+  }
+
+  const modal = getOrCreateModal('demo-sighting-modal');
+  const towers = getActiveTowers();
+  const activeIncidents = state.incidents.filter((i) => !isClosedStatus(i.status));
+  const selectedInc = activeIncidents.find((i) => i.id === state.selectedIncidentId) || activeIncidents[0] || null;
+
+  const initRole = prefill?.role || 'citizen';
+  const draft = {
+    role: initRole,
+    callsign: prefill?.callsign || defaultDemoCallsign(initRole),
+    towerId: prefill?.towerId || '',
+    utmX: prefill?.utmX ?? 426800,
+    utmY: prefill?.utmY ?? 4595200,
+    azimuth: prefill?.azimuth ?? '',
+    errorDeg: prefill?.errorDeg ?? 0,
+    incidentId: prefill?.incidentId ?? '',
+    notes: prefill?.notes || ''
+  };
+
+  const roleCards = [
+    { id: 'citizen', label: 'Ciutadà', meta: '±6° · Pendent' },
+    { id: 'pvi', label: 'Vigilant / Agent', meta: '±3° · Validada' },
+    { id: 'tower', label: 'Torre fixa', meta: '±1,5° · Validada' },
+    { id: 'park_ranger', label: 'Guarda de Parc', meta: '±3° · Validada' }
+  ];
+
+  modal.innerHTML = `
+    <div class="card modal-card" style="max-width:560px;max-height:90dvh;overflow-y:auto;">
+      <div class="card-title">
+        <span>+ Simular Visual Manual (Mode Demo)</span>
+        <button id="ds-close" type="button" class="btn btn-secondary btn-sm">✕</button>
+      </div>
+      <p style="margin:0 0 10px 0;font-size:0.8rem;color:var(--text-muted);line-height:1.4;">
+        Injecta una visual de <strong>Ciutadà</strong> (entra com a <em>Pendent</em> per provar el blindatge Oficial/Preliminar) o d'<strong>Agent / Torre</strong> al sandbox en memòria.
+      </p>
+
+      <form id="ds-form" style="display:flex;flex-direction:column;gap:10px;">
+        <div>
+          <span class="field-lbl" style="display:block;margin-bottom:5px;">1. Perfil d'observador simulat</span>
+          <div class="demo-role-grid">
+            ${roleCards
+              .map(
+                (rc) => `
+                <button type="button" class="demo-role-btn ${draft.role === rc.id ? 'selected' : ''}" data-ds-role="${escapeAttr(rc.id)}">
+                  <strong>${escapeHtml(rc.label)}</strong>
+                  <span>${escapeHtml(rc.meta)}</span>
+                </button>`
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <label class="field-lbl">Indicatiu
+            <input id="ds-callsign" type="text" required value="${escapeAttr(draft.callsign)}" placeholder="Ex. CIUTADA-412 o AG-MN-07" />
+          </label>
+          <label class="field-lbl">Destí de la visual
+            <select id="ds-incident">
+              <option value="" ${draft.incidentId === '' ? 'selected' : ''}>— Safata pendent d'agrupar (recomanat) —</option>
+              ${activeIncidents
+                .map(
+                  (i) => `<option value="${escapeAttr(i.id)}" ${draft.incidentId === i.id ? 'selected' : ''}>${escapeHtml(i.code)} · ${escapeHtml((i.title || '').slice(0, 26))}</option>`
+                )
+                .join('')}
+            </select>
+          </label>
+        </div>
+
+        <div class="sub-card" style="display:flex;flex-direction:column;gap:8px;">
+          <div style="font-size:0.78rem;font-weight:800;color:var(--forest-green);">2. Posició de l'observador (ETRS89 UTM 31T)</div>
+          <label class="field-lbl">Carregar posició d'una torre (opcional)
+            <select id="ds-tower">
+              <option value="">— Punt personalitzat / Clic al mapa —</option>
+              ${towers.map((t) => `<option value="${escapeAttr(t.id)}" ${draft.towerId === t.id ? 'selected' : ''}>${escapeHtml(t.code)} · ${escapeHtml(t.name)}</option>`).join('')}
+            </select>
+          </label>
+          <div class="form-grid">
+            <label class="field-lbl">UTM Est (X)
+              <input id="ds-utmx" type="number" step="1" required value="${Math.round(draft.utmX)}" />
+            </label>
+            <label class="field-lbl">UTM Nord (Y)
+              <input id="ds-utmy" type="number" step="1" required value="${Math.round(draft.utmY)}" />
+            </label>
+          </div>
+          <button id="ds-pick-origin" type="button" class="btn btn-secondary btn-sm">Situar observador al mapa (1 clic)</button>
+        </div>
+
+        <div class="sub-card" style="display:flex;flex-direction:column;gap:8px;">
+          <div style="font-size:0.78rem;font-weight:800;color:var(--brand-red);">3. Direcció cap a la columna (Azimut UTM)</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button id="ds-pick-target" type="button" class="btn btn-forest btn-sm" style="flex:1;">Apuntar fum al mapa (auto-rumb)</button>
+            ${
+              selectedInc?.triangulation?.converged
+                ? `<button id="ds-aim-active" type="button" class="btn btn-amber btn-sm" style="flex:1;">Apuntar a ${escapeHtml(selectedInc.code)}</button>`
+                : ''
+            }
+          </div>
+          <div class="form-grid">
+            <label class="field-lbl">Azimut UTM (0–359.9°)
+              <input id="ds-azimuth" type="number" min="0" max="359.9" step="0.1" required value="${escapeAttr(draft.azimuth)}" placeholder="Ex. 248.5" />
+            </label>
+            <label class="field-lbl">Desviació / Error simulat (±°)
+              <input id="ds-err-deg" type="number" min="-90" max="90" step="0.5" value="${escapeAttr(draft.errorDeg)}" title="Posa 0 per rumb exacte o 18–25° per provar el filtre d'Outliers LOO" />
+            </label>
+          </div>
+          <span style="font-size:0.72rem;color:var(--text-muted);">
+            Truc: posa una desviació de <strong>+20°</strong> en una 3a o 4a visual per veure actuar el detector automàtic d'<strong>OUTLIERS (LOO)</strong>.
+          </span>
+        </div>
+
+        <label class="field-lbl">Notes / Observacions (opcional)
+          <input id="ds-notes" type="text" value="${escapeAttr(draft.notes)}" placeholder="Ex. Columna de fum gris visible des de la carretera" />
+        </label>
+
+        <div style="display:flex;gap:8px;margin-top:2px;">
+          <button type="submit" class="btn btn-primary" style="flex:1;">Injectar Visual Simulada</button>
+          <button id="ds-cancel" type="button" class="btn btn-secondary">Cancel·lar</button>
+        </div>
+      </form>
+    </div>
+  `;
+
+  modal.classList.remove('hidden');
+  const close = () => modal.classList.add('hidden');
+  document.getElementById('ds-close').onclick = close;
+  document.getElementById('ds-cancel').onclick = close;
+
+  let currentRole = draft.role;
+  const inpCall = document.getElementById('ds-callsign');
+  const selTower = document.getElementById('ds-tower');
+  const inpX = document.getElementById('ds-utmx');
+  const inpY = document.getElementById('ds-utmy');
+  const inpAz = document.getElementById('ds-azimuth');
+  const inpErr = document.getElementById('ds-err-deg');
+  const selInc = document.getElementById('ds-incident');
+  const inpNotes = document.getElementById('ds-notes');
+
+  const snapshotForm = () => ({
+    role: currentRole,
+    callsign: inpCall.value.trim(),
+    towerId: selTower.value,
+    utmX: Number(inpX.value) || 426800,
+    utmY: Number(inpY.value) || 4595200,
+    azimuth: inpAz.value,
+    errorDeg: Number(inpErr.value) || 0,
+    incidentId: selInc.value,
+    notes: inpNotes.value
+  });
+
+  modal.querySelectorAll('[data-ds-role]').forEach((btn) => {
+    btn.onclick = () => {
+      currentRole = btn.dataset.dsRole;
+      modal.querySelectorAll('[data-ds-role]').forEach((b) => {
+        b.classList.toggle('selected', b.dataset.dsRole === currentRole);
+      });
+      if (currentRole === 'tower' && towers[0]) {
+        selTower.value = towers[0].id;
+        inpCall.value = towers[0].code;
+        inpX.value = Math.round(towers[0].utm_x);
+        inpY.value = Math.round(towers[0].utm_y);
+      } else {
+        selTower.value = '';
+        inpCall.value = defaultDemoCallsign(currentRole);
+      }
+    };
+  });
+
+  selTower.onchange = () => {
+    const t = getTowerByIdFromState(selTower.value);
+    if (!t) return;
+    inpX.value = Math.round(t.utm_x);
+    inpY.value = Math.round(t.utm_y);
+    if (currentRole === 'tower') inpCall.value = t.code;
+  };
+
+  document.getElementById('ds-pick-origin').onclick = () => {
+    const snap = snapshotForm();
+    close();
+    showPickBanner("Mode Demo: fes clic al mapa per situar l'observador (ciutadà o agent).", () => {
+      openDemoSightingModal(snap);
+    });
+    mapEngine.startPointPick((pt) => {
+      hidePickBanner();
+      openDemoSightingModal({ ...snap, towerId: '', utmX: pt.utmX, utmY: pt.utmY });
+      showToast(`Observador situat a ${formatUtm31T(pt.utmX, pt.utmY)}.`);
+    });
+  };
+
+  document.getElementById('ds-pick-target').onclick = () => {
+    const snap = snapshotForm();
+    const ox = snap.utmX;
+    const oy = snap.utmY;
+    if (validateUtm31TInput(ox, oy)) {
+      showToast('Primer defineix una posició UTM 31T vàlida per a l’observador.');
+      return;
+    }
+    close();
+    showPickBanner('Mode Demo: fes clic on hi ha la columna de fum per calcular el rumb automàticament.', () => {
+      openDemoSightingModal(snap);
+    });
+    mapEngine.startPointPick((pt) => {
+      hidePickBanner();
+      const { bearingDeg, bearingValid, distanceM } = utmDistanceAndBearing(ox, oy, pt.utmX, pt.utmY);
+      if (!bearingValid || !Number.isFinite(bearingDeg)) {
+        showToast('El punt de fum és massa a prop de l’observador.');
+        openDemoSightingModal(snap);
+        return;
+      }
+      openDemoSightingModal({ ...snap, azimuth: bearingDeg.toFixed(1) });
+      showToast(`Rumb calculat: ${bearingDeg.toFixed(1)}° UTM (${(distanceM / 1000).toFixed(2)} km).`);
+    });
+  };
+
+  const aimActiveBtn = document.getElementById('ds-aim-active');
+  if (aimActiveBtn && selectedInc?.triangulation?.converged) {
+    aimActiveBtn.onclick = () => {
+      const ox = Number(inpX.value);
+      const oy = Number(inpY.value);
+      const utmErr = validateUtm31TInput(ox, oy);
+      if (utmErr) {
+        showToast(utmErr);
+        return;
+      }
+      const { bearingDeg, bearingValid, distanceM } = utmDistanceAndBearing(
+        ox,
+        oy,
+        selectedInc.calc_utm_x,
+        selectedInc.calc_utm_y
+      );
+      if (!bearingValid || !Number.isFinite(bearingDeg)) {
+        showToast("L'observador és massa a prop del focus seleccionat.");
+        return;
+      }
+      inpAz.value = bearingDeg.toFixed(1);
+      showToast(`Apuntat a ${selectedInc.code}: ${bearingDeg.toFixed(1)}° UTM (${(distanceM / 1000).toFixed(2)} km).`);
+    };
+  }
+
+  document.getElementById('ds-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const utmX = Number(inpX.value);
+    const utmY = Number(inpY.value);
+    const baseAz = Number(inpAz.value);
+    const errDeg = Number(inpErr.value) || 0;
+
+    const utmErr = validateUtm31TInput(utmX, utmY);
+    if (utmErr) {
+      showToast(utmErr);
+      return;
+    }
+    if (!Number.isFinite(baseAz) || baseAz < 0 || baseAz >= 360) {
+      showToast('Indica un azimut UTM entre 0 i 359.9° (o fes servir "Apuntar fum al mapa").');
+      return;
+    }
+
+    const ll = utm31TToLatLon(utmX, utmY);
+    const gridDeg = (((baseAz + errDeg) % 360) + 360) % 360;
+    const { convergenceDeg } = magneticToGridAzimuth(0, ll.lat, ll.lon, state.declinationDeg);
+    const magDeg = (((gridDeg - state.declinationDeg + convergenceDeg) % 360) + 360) % 360;
+    const profile = ROLE_PROFILE[currentRole] || ROLE_PROFILE.pvi;
+    const callsign = inpCall.value.trim().toUpperCase() || defaultDemoCallsign(currentRole);
+    const targetIncId = selInc.value || null;
+    const noteTxt = inpNotes.value.trim();
+
+    try {
+      await syncService.pushSighting({
+        incident_id: targetIncId,
+        observer_callsign: callsign,
+        observer_role: currentRole,
+        origin_lat: Number(ll.lat.toFixed(6)),
+        origin_lon: Number(ll.lon.toFixed(6)),
+        origin_utm_x: Number(utmX.toFixed(1)),
+        origin_utm_y: Number(utmY.toFixed(1)),
+        gps_accuracy_m: currentRole === 'tower' ? 1 : currentRole === 'citizen' ? 22 : 10,
+        azimuth_magnetic_deg: Number(magDeg.toFixed(1)),
+        declination_deg: state.declinationDeg,
+        convergence_deg: Number(convergenceDeg.toFixed(2)),
+        azimuth_grid_deg: Number(gridDeg.toFixed(1)),
+        angular_sigma_deg: profile.angularSigmaDeg,
+        validation_status: currentRole === 'citizen' ? 'pendent' : 'validada',
+        smoke_cant: {
+          alineacions:
+            noteTxt ||
+            (currentRole === 'citizen'
+              ? 'Avís ciutadà simulat en Mode Demo'
+              : `Visual simulada (${profile.label}) en Mode Demo`)
+        }
+      });
+
+      if (targetIncId) state.selectedIncidentId = targetIncId;
+      notifyState('demo_sighting_injected');
+      close();
+      showToast(
+        `${callsign} (${gridDeg.toFixed(1)}° UTM${errDeg ? `, desv. ${errDeg > 0 ? '+' : ''}${errDeg}°` : ''}) injectada ${targetIncId ? "a l'incident" : 'a la safata'}.`
+      );
+    } catch (err) {
+      showToast(`Error simulant visual: ${err.message}`);
+    }
+  };
+}
+

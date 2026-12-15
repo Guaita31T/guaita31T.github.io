@@ -5,10 +5,10 @@
  * i motor anti-solapament d'etiquetes (FOCUS, observadors i torres) amb fons llegible.
  * @project Guaita31T
  * @module map/offline-radar
- * @version 3.3.0
+ * @version 3.3.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
- * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
+ * @license Propietària — Obra original protegida per la LPI (preparada per a inscripció al RPI).
  */
 
 import { projectUtmPoint, formatUtm31T, ROLE_PROFILE } from '../core/geo-math.js';
@@ -393,6 +393,12 @@ export function renderOfflineRadar(container, incident, sightings) {
       );
     }
     clippedParts.push(
+      `<circle class="radar-beacon-pulse" cx="${focusSvg.x.toFixed(1)}" cy="${focusSvg.y.toFixed(1)}" r="8" fill="none" stroke="${c}" stroke-width="2"/>`
+    );
+    clippedParts.push(
+      `<circle class="radar-beacon-pulse radar-beacon-pulse-2" cx="${focusSvg.x.toFixed(1)}" cy="${focusSvg.y.toFixed(1)}" r="8" fill="none" stroke="${c}" stroke-width="1.5"/>`
+    );
+    clippedParts.push(
       `<circle cx="${focusSvg.x.toFixed(1)}" cy="${focusSvg.y.toFixed(1)}" r="6" fill="${c}" stroke="#FFFFFF" stroke-width="2"/>`
     );
 
@@ -460,17 +466,35 @@ export function renderOfflineRadar(container, incident, sightings) {
     ? `${tri.isPreliminary ? 'TRIANGULACIÓ PRELIMINAR' : 'TRIANGULACIÓ OFICIAL'} · ${uncNote}`
     : 'Visual única — afegeix una 2a visual per obtenir intersecció';
 
+  const sweepCenter = isFinitePoint(rc) ? rc : { x: PAD_L + plotW / 2, y: PAD_T + plotH / 2 };
+  const sweepR = Math.hypot(plotW, plotH) * 0.72;
+  const sweepAngleRad = (34 * Math.PI) / 180;
+  const sx1 = sweepCenter.x;
+  const sy1 = sweepCenter.y - sweepR;
+  const sx2 = sweepCenter.x + sweepR * Math.sin(sweepAngleRad);
+  const sy2 = sweepCenter.y - sweepR * Math.cos(sweepAngleRad);
+  const sweepColor = hasValidTri && tri.isPreliminary ? '#F59E0B' : '#22C55E';
+  const sweepHtml = `<g class="radar-sweep-arm" style="transform-origin:${sweepCenter.x.toFixed(1)}px ${sweepCenter.y.toFixed(1)}px;">
+      <path d="M ${sweepCenter.x.toFixed(1)} ${sweepCenter.y.toFixed(1)} L ${sx1.toFixed(1)} ${sy1.toFixed(1)} A ${sweepR.toFixed(1)} ${sweepR.toFixed(1)} 0 0 1 ${sx2.toFixed(1)} ${sy2.toFixed(1)} Z" fill="url(#radar-sweep-grad)" />
+      <line x1="${sweepCenter.x.toFixed(1)}" y1="${sweepCenter.y.toFixed(1)}" x2="${sx2.toFixed(1)}" y2="${sy2.toFixed(1)}" stroke="${sweepColor}" stroke-width="1.3" stroke-opacity="0.48" />
+    </g>`;
+
   container.innerHTML = `
-    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:100%;background:#0B1220;display:block;">
+    <svg class="radar-svg-root" viewBox="0 0 ${W} ${H}" style="width:100%;height:100%;background:#0B1220;display:block;">
       <defs>
         <clipPath id="radar-plot-clip">
           <rect x="${PAD_L}" y="${PAD_T}" width="${plotW}" height="${plotH}" />
         </clipPath>
+        <linearGradient id="radar-sweep-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="${sweepColor}" stop-opacity="0.02" />
+          <stop offset="100%" stop-color="${sweepColor}" stop-opacity="0.16" />
+        </linearGradient>
       </defs>
 
       <rect x="${PAD_L}" y="${PAD_T}" width="${plotW}" height="${plotH}" fill="#0F172A" stroke="#475569" stroke-width="1.2"/>
       ${gridParts.join('')}
       <g clip-path="url(#radar-plot-clip)">
+        ${sweepHtml}
         ${clippedParts.join('')}
       </g>
       ${labelParts.join('')}
