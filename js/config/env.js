@@ -18,7 +18,7 @@ globalThis.__GUAITA31T_ENV__ = {
   signedUrlTtlSeconds: 3600,
   featureFlags: {
     citizenPortalEnabled: false,
-    citizenEdgeFunctionName: '',
+    citizenEdgeFunctionName: 'submit-citizen-sighting',
     staffAdminEdgeFunctionName: 'manage-staff-users'
   }
 };
