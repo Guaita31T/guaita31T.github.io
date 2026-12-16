@@ -7,7 +7,7 @@
  * - Càrrega diferida (lazy load) 100% local sense CDN extern i degradació segura si falta WebGL o ./vendor/maplibre/.
  * @project Guaita31T
  * @module map/terrain-3d
- * @version 3.4.1
+ * @version 3.4.2
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).

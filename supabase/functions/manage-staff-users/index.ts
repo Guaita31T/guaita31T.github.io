@@ -18,7 +18,7 @@
  *   (La funció verifica internament el JWT amb sbAdmin.auth.getUser(jwt) i exigeix role='coord'.)
  *
  * @project Guaita31T
- * @version 3.4.1
+ * @version 3.4.2
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -325,14 +325,18 @@ Deno.serve(async (req: Request) => {
     }
 
     const existingByEmail = await listAllAuthUsersByEmail();
+    const sendInvites = body.send_invites === true;
+    const redirectTo = sanitizeRedirectUrl(body.redirect_to);
     let created = 0;
     let updated = 0;
-    const errors: Array<{ row: number; email: string; error: string }> = [];
+    let invitesSent = 0;
+    const errors: Array<{ row: number; email: string; callsign?: string; error: string }> = [];
+    const results: Array<{ row: number; email: string; callsign: string; status: string; detail: string }> = [];
     const processedProfiles: Record<string, unknown>[] = [];
 
     for (let i = 0; i < users.length; i++) {
       const item = users[i] as Record<string, unknown>;
-      const rowNum = i + 1;
+      const rowNum = Number(item.line) || i + 1;
       const email = normalizeEmail(item.email);
       const callsign = normalizeCallsign(item.callsign);
       const role = normalizeRole(item.role);
@@ -341,21 +345,23 @@ Deno.serve(async (req: Request) => {
       const rawPassword = typeof item.password === 'string' ? item.password.trim() : '';
 
       if (!EMAIL_REGEX.test(email)) {
-        errors.push({ row: rowNum, email, error: 'Correu invàlid' });
+        errors.push({ row: rowNum, email, callsign, error: 'Correu invàlid' });
+        results.push({ row: rowNum, email, callsign, status: 'error', detail: 'Correu invàlid' });
         continue;
       }
       if (!callsign) {
-        errors.push({ row: rowNum, email, error: 'Indicatiu buit' });
+        errors.push({ row: rowNum, email, callsign, error: 'Indicatiu buit' });
+        results.push({ row: rowNum, email, callsign, status: 'error', detail: 'Indicatiu buit' });
         continue;
       }
       if (!role) {
-        errors.push({ row: rowNum, email, error: 'Rol invàlid' });
+        errors.push({ row: rowNum, email, callsign, error: 'Rol invàlid' });
+        results.push({ row: rowNum, email, callsign, status: 'error', detail: 'Rol invàlid' });
         continue;
       }
 
       const existingId = existingByEmail.get(email);
       if (existingId) {
-        // Evitar que el coordinador es desactivi a si mateix via CSV
         const safeActive = existingId === callerId ? true : isActive;
         const { data: updProf, error: updErr } = await sbAdmin
           .from('profiles')
@@ -373,7 +379,8 @@ Deno.serve(async (req: Request) => {
           .single();
 
         if (updErr) {
-          errors.push({ row: rowNum, email, error: updErr.message });
+          errors.push({ row: rowNum, email, callsign, error: updErr.message });
+          results.push({ row: rowNum, email, callsign, status: 'error', detail: updErr.message });
           continue;
         }
         if (rawPassword.length >= 8) {
@@ -381,12 +388,21 @@ Deno.serve(async (req: Request) => {
         }
         updated++;
         processedProfiles.push({ ...updProf, email });
+        results.push({
+          row: rowNum,
+          email,
+          callsign,
+          status: safeActive ? 'updated' : 'deactivated',
+          detail: safeActive ? 'Perfil existent actualitzat' : 'Compte existent bloquejat'
+        });
       } else {
-        const sendInvites = body.send_invites === true;
-        const redirectTo = sanitizeRedirectUrl(body.redirect_to);
         let newUserId = '';
+        let sentInviteForRow = false;
 
-        if (!rawPassword && sendInvites) {
+        if (!rawPassword && sendInvites && isActive) {
+          if (invitesSent > 0) {
+            await new Promise((resolve) => setTimeout(resolve, 250));
+          }
           const { data: invAuth, error: invErr } = await sbAdmin.auth.admin.inviteUserByEmail(email, {
             ...(redirectTo ? { redirectTo } : {}),
             data: {
@@ -398,14 +414,18 @@ Deno.serve(async (req: Request) => {
             }
           });
           if (invErr || !invAuth?.user) {
-            errors.push({ row: rowNum, email, error: invErr?.message || 'Error enviant invitació SMTP' });
+            const msg = invErr?.message || 'Error enviant invitació SMTP';
+            errors.push({ row: rowNum, email, callsign, error: msg });
+            results.push({ row: rowNum, email, callsign, status: 'error', detail: msg });
             continue;
           }
           newUserId = invAuth.user.id;
+          sentInviteForRow = true;
         } else {
           const password = rawPassword || generateTempPassword();
           if (password.length < 8) {
-            errors.push({ row: rowNum, email, error: 'Contrasenya < 8 caràcters' });
+            errors.push({ row: rowNum, email, callsign, error: 'Contrasenya < 8 caràcters' });
+            results.push({ row: rowNum, email, callsign, status: 'error', detail: 'Contrasenya < 8 caràcters' });
             continue;
           }
           const { data: createdAuth, error: cErr } = await sbAdmin.auth.admin.createUser({
@@ -415,7 +435,9 @@ Deno.serve(async (req: Request) => {
             user_metadata: { callsign, role, sector_id: sectorId }
           });
           if (cErr || !createdAuth?.user) {
-            errors.push({ row: rowNum, email, error: cErr?.message || 'Error Auth' });
+            const msg = cErr?.message || 'Error Auth';
+            errors.push({ row: rowNum, email, callsign, error: msg });
+            results.push({ row: rowNum, email, callsign, status: 'error', detail: msg });
             continue;
           }
           newUserId = createdAuth.user.id;
@@ -438,12 +460,25 @@ Deno.serve(async (req: Request) => {
 
         if (pErr) {
           await sbAdmin.auth.admin.deleteUser(newUserId).catch(() => {});
-          errors.push({ row: rowNum, email, error: pErr.message });
+          errors.push({ row: rowNum, email, callsign, error: pErr.message });
+          results.push({ row: rowNum, email, callsign, status: 'error', detail: pErr.message });
           continue;
         }
         existingByEmail.set(email, newUserId);
         created++;
+        if (sentInviteForRow) invitesSent++;
         processedProfiles.push({ ...newProf, email });
+        results.push({
+          row: rowNum,
+          email,
+          callsign,
+          status: sentInviteForRow ? 'invited' : 'created',
+          detail: sentInviteForRow
+            ? 'Alta creada i correu de benvinguda enviat'
+            : isActive
+              ? 'Alta creada amb contrasenya manual'
+              : 'Alta creada en estat bloquejat (sense correu)'
+        });
       }
     }
 
@@ -451,7 +486,9 @@ Deno.serve(async (req: Request) => {
       ok: true,
       created,
       updated,
+      invitesSent,
       errors,
+      results,
       profiles: processedProfiles
     });
   }
@@ -615,6 +652,18 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'RECOVERY_EMAIL_FAILED', message: recErr.message }, 400);
     }
     return jsonResponse({ ok: true, mode: 'recovery', email: targetEmail });
+  }
+
+  // =========================================================================
+  // ACCIÓ 7: Llistat d'adreces de correu per ID (per a previsualització d'Excel)
+  // =========================================================================
+  if (action === 'list_staff_emails') {
+    const emailMap = await listAllAuthUsersByEmail();
+    const emailsById: Record<string, string> = {};
+    for (const [em, uid] of emailMap.entries()) {
+      emailsById[uid] = em;
+    }
+    return jsonResponse({ ok: true, emailsById });
   }
 
   return jsonResponse({ error: 'UNKNOWN_ACTION', message: `Acció no suportada: ${action}` }, 400);

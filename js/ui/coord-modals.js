@@ -7,7 +7,7 @@
  * - Control de personal / agents sense SQL (public.profiles)
  * @project Guaita31T
  * @module ui/coord-modals
- * @version 3.4.1
+ * @version 3.4.2
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -42,8 +42,10 @@ import {
   getSectorNameById,
   parseTowersCsv,
   parseStaffCsv,
+  parseStaffMatrix,
   buildStaffCsvTemplate
 } from '../data/towers-catalog.js';
+import { readXlsxWorkbook, pickStaffWorksheet } from '../utils/xlsx-reader.js';
 import { APP_VERSION, FEATURE_FLAGS } from '../config/supabase-config.js';
 
 export { parseTowersCsv, parseStaffCsv, buildStaffCsvTemplate };
@@ -1000,8 +1002,11 @@ export async function openStaffManagerModal() {
 
   let profiles = [];
   let sectorFilter = 'ALL';
+  let staffEmailsById = {};
   try {
     profiles = await syncService.loadProfiles();
+    staffEmailsById = (await syncService.listStaffEmails?.()) || {};
+    profiles = profiles.map((p) => (staffEmailsById[p.id] ? { ...p, email: staffEmailsById[p.id] } : p));
   } catch (err) {
     showToast(`No s'han pogut carregar els perfils: ${err.message}`);
     return;
@@ -1074,18 +1079,18 @@ export async function openStaffManagerModal() {
               <option value="ALL" ${sectorFilter === 'ALL' ? 'selected' : ''}>Tots els sectors (${profiles.length})</option>
               ${SECTORS_CATALOG.map((s) => `<option value="${escapeAttr(s.id)}" ${sectorFilter === s.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
             </select>
-            <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
-              Importar CSV (Excel)
-              <input id="sm-csv-file" type="file" accept=".csv,text/csv" style="display:none;" />
+            <label class="btn btn-forest btn-sm" style="cursor:pointer;" title="Puja un arxiu Excel (.xlsx) o CSV per revisar les altes i enviar els correus de benvinguda">
+              Importar Excel (.xlsx / .csv)
+              <input id="sm-csv-file" type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" style="display:none;" />
             </label>
-            <button id="sm-csv-tpl" type="button" class="btn btn-secondary btn-sm">Plantilla Excel (CSV)</button>
+            <button id="sm-xlsx-tpl" type="button" class="btn btn-secondary btn-sm" title="Descarrega la plantilla oficial d'Excel (.xlsx) amb desplegables, resum i instruccions">Plantilla Excel (.xlsx)</button>
+            <button id="sm-csv-tpl" type="button" class="btn btn-secondary btn-sm" title="Descarrega la plantilla alternativa en format CSV">CSV</button>
             <button id="sm-bulk-deact" type="button" class="btn btn-danger-outline btn-sm" style="margin-left:auto;" ${activeNonCoordCount === 0 ? 'disabled' : ''} title="Bloqueja tots els agents no-coord del filtre actual (canvi de torn o fi de campanya)">
               Baixa massiva (${activeNonCoordCount})
             </button>
           </div>
           <div style="font-size:0.73rem;color:var(--text-muted);line-height:1.4;">
-            <strong>Plantilla CSV (columnes en català per a Excel):</strong> <code>Correu; Contrasenya; Indicatiu; Rol; Sector; Estat</code> ·
-            Si deixes <em>Contrasenya</em> buida en una alta nova, s'enviarà automàticament el correu de benvinguda amb enllaç d'activació.
+            <strong>Alta massiva per Excel (.xlsx o .csv):</strong> Descarrega la <em>Plantilla Excel (.xlsx)</em>, omple els correus i indicatius deixant <em>Contrasenya</em> en blanc, i puja el fitxer aquí. Veuràs una <strong>previsualització abans d'enviar cap correu</strong>.
           </div>
         </div>
 
@@ -1214,30 +1219,84 @@ export async function openStaffManagerModal() {
       }
     };
 
+    document.getElementById('sm-xlsx-tpl').onclick = async () => {
+      try {
+        const res = await fetch('./assets/templates/guaita31t_plantilla_personal.xlsx');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'guaita31t_plantilla_personal.xlsx';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        showToast('Plantilla Excel oficial (.xlsx) descarregada amb desplegables i instruccions.');
+      } catch {
+        downloadFile('guaita31t_plantilla_personal.csv', buildStaffCsvTemplate(), 'text/csv;charset=utf-8');
+        showToast('Plantilla alternativa CSV descarregada.');
+      }
+    };
+
     document.getElementById('sm-csv-tpl').onclick = () => {
       downloadFile('guaita31t_plantilla_personal.csv', buildStaffCsvTemplate(), 'text/csv;charset=utf-8');
       showToast('Plantilla CSV per a Excel descarregada (separador ; i columnes en català).');
     };
 
     document.getElementById('sm-csv-file').onchange = async (e) => {
-      const file = e.target.files?.[0];
+      const inputEl = e.target;
+      const file = inputEl.files?.[0];
       if (!file) return;
+      inputEl.value = '';
+
       try {
-        const text = await file.text();
-        const { rows, errors: parseErrs } = parseStaffCsv(text);
-        if (!rows.length) {
-          showToast('El CSV no conté files vàlides (calen email, callsign, role i sector_id).');
+        const lowerName = file.name.toLowerCase();
+        let rows = [];
+        let parseErrs = [];
+        let sourceLabel = file.name;
+
+        if (lowerName.endsWith('.xlsx')) {
+          const buf = await file.arrayBuffer();
+          const workbook = await readXlsxWorkbook(buf);
+          const sheet = pickStaffWorksheet(workbook);
+          if (!sheet || !sheet.rows.length) {
+            showToast("L'arxiu Excel no conté cap fila de dades a la pestanya de personal.");
+            return;
+          }
+          const parsed = parseStaffMatrix(sheet.rows);
+          rows = parsed.rows;
+          parseErrs = parsed.errors;
+          sourceLabel = `${file.name} (pestanya «${sheet.name}»)`;
+        } else if (lowerName.endsWith('.xls')) {
+          showToast('El format antic .xls no és compatible. Desa el fitxer com a Excel modern (.xlsx) o CSV.');
+          return;
+        } else {
+          const text = await file.text();
+          const parsed = parseStaffCsv(text);
+          rows = parsed.rows;
+          parseErrs = parsed.errors;
+        }
+
+        if (!rows.length && !parseErrs.length) {
+          showToast('El fitxer no conté files vàlides (calen les columnes Correu, Indicatiu, Rol i Sector).');
           return;
         }
-        const res = await syncService.bulkImportStaffUsers(rows);
-        profiles = [...state.profiles];
-        const totalErrs = parseErrs.length + (res.errors?.length || 0);
-        showToast(
-          `CSV processat: ${res.created || 0} altes, ${res.updated || 0} actualitzacions${totalErrs ? ` (${totalErrs} errors)` : ''}.`
-        );
-        renderStaff();
+
+        openStaffImportPreviewModal({
+          sourceLabel,
+          rows,
+          parseErrors: parseErrs,
+          existingProfiles: profiles,
+          onCompleted: async () => {
+            profiles = await syncService.loadProfiles();
+            const map = (await syncService.listStaffEmails?.()) || {};
+            profiles = profiles.map((p) => (map[p.id] ? { ...p, email: map[p.id] } : p));
+            renderStaff();
+          }
+        });
       } catch (err) {
-        showToast(`Error important CSV de personal: ${err.message}`);
+        showToast(`Error llegint el fitxer de personal: ${err.message}`);
       }
     };
 
@@ -1334,6 +1393,286 @@ export async function openStaffManagerModal() {
   renderStaff();
 }
 
+
+function openStaffImportPreviewModal({
+  sourceLabel,
+  rows = [],
+  parseErrors = [],
+  existingProfiles = [],
+  onCompleted
+}) {
+  const modal = getOrCreateModal('staff-import-preview-modal');
+  const existingEmailSet = new Set(
+    existingProfiles.map((p) => String(p.email || '').trim().toLowerCase()).filter(Boolean)
+  );
+
+  const roleLabels = {
+    coord: 'Coordinació',
+    pvi: 'Vigilant / Agent',
+    tower: 'Torre / Guaita',
+    park_ranger: 'Guarda de Parc'
+  };
+
+  let sendInvites = true;
+  let running = false;
+  let report = null;
+
+  const classifyRow = (r) => {
+    const exists = existingEmailSet.has(r.email);
+    if (exists) {
+      return r.is_active
+        ? { kind: 'update', pillClass: 'pill-warn', pillText: 'Actualització', sendsEmail: false }
+        : { kind: 'deactivate', pillClass: 'pill-danger', pillText: 'Baixa / Bloqueig', sendsEmail: false };
+    }
+    if (!r.is_active) {
+      return { kind: 'new_blocked', pillClass: 'pill-danger', pillText: 'Alta bloquejada', sendsEmail: false };
+    }
+    if (!r.password && sendInvites) {
+      return { kind: 'invite', pillClass: 'pill-official', pillText: 'Alta + Correu ENS', sendsEmail: true };
+    }
+    return { kind: 'new_manual', pillClass: 'pill-online', pillText: 'Alta clau manual', sendsEmail: false };
+  };
+
+  const render = () => {
+    const classified = rows.map((r) => ({ ...r, meta: classifyRow(r) }));
+    const newCount = classified.filter((r) => ['invite', 'new_manual', 'new_blocked'].includes(r.meta.kind)).length;
+    const inviteCount = classified.filter((r) => r.meta.sendsEmail).length;
+    const updateCount = classified.filter((r) => ['update', 'deactivate'].includes(r.meta.kind)).length;
+    const tooMany = rows.length > 100;
+
+    if (report) {
+      const repRows = report.results || [];
+      const repErrors = report.errors || [];
+      modal.innerHTML = `
+        <div class="card modal-card" style="max-width:820px;max-height:88dvh;overflow-y:auto;">
+          <div class="card-title">
+            <span>Resultat de la Importació Massiva</span>
+            <button id="sip-close" type="button" class="btn btn-secondary btn-sm">✕</button>
+          </div>
+          <p style="margin:0 0 12px 0;font-size:0.82rem;color:var(--text-muted);">
+            Fitxer processat: <strong>${escapeHtml(sourceLabel)}</strong>
+          </p>
+          <div class="kpi-grid" style="margin-bottom:12px;">
+            <div class="kpi-card">
+              <span>Altes noves</span>
+              <strong>${report.created || 0}</strong>
+              <small>Comptes creats</small>
+            </div>
+            <div class="kpi-card">
+              <span>Correus enviats</span>
+              <strong style="color:var(--forest-green);">${report.invitesSent || 0}</strong>
+              <small>Benvinguda + enllaç ENS</small>
+            </div>
+            <div class="kpi-card">
+              <span>Actualitzats / Baixes</span>
+              <strong>${report.updated || 0}</strong>
+              <small>Comptes existents</small>
+            </div>
+            <div class="kpi-card">
+              <span>Errors</span>
+              <strong style="color:${repErrors.length ? 'var(--brand-red)' : 'var(--text-main)'};">${repErrors.length}</strong>
+              <small>Files amb incidència</small>
+            </div>
+          </div>
+
+          ${
+            repRows.length
+              ? `<div class="sub-card" style="max-height:300px;overflow-y:auto;margin-bottom:12px;">
+                   <table class="data-table">
+                     <thead><tr><th>Fila</th><th>Correu</th><th>Indicatiu</th><th>Resultat</th></tr></thead>
+                     <tbody>
+                       ${repRows
+                         .map((it) => {
+                           const badge =
+                             it.status === 'invited'
+                               ? 'pill-official'
+                               : it.status === 'error'
+                                 ? 'pill-danger'
+                                 : it.status === 'deactivated'
+                                   ? 'pill-warn'
+                                   : 'pill-online';
+                           return `<tr>
+                             <td>${escapeHtml(it.row)}</td>
+                             <td>${escapeHtml(it.email)}</td>
+                             <td><strong>${escapeHtml(it.callsign)}</strong></td>
+                             <td><span class="pill ${badge}">${escapeHtml(it.detail || it.status)}</span></td>
+                           </tr>`;
+                         })
+                         .join('')}
+                     </tbody>
+                   </table>
+                 </div>`
+              : ''
+          }
+
+          <div style="display:flex;justify-content:flex-end;">
+            <button id="sip-done" type="button" class="btn btn-forest">Tancar i veure personal</button>
+          </div>
+        </div>
+      `;
+      modal.classList.remove('hidden');
+      const closeFn = () => modal.classList.add('hidden');
+      document.getElementById('sip-close').onclick = closeFn;
+      document.getElementById('sip-done').onclick = closeFn;
+      return;
+    }
+
+    const ctaText = running
+      ? `Processant ${rows.length} comptes i enviant correus...`
+      : inviteCount > 0
+        ? `Confirmar i enviar ${inviteCount} ${inviteCount === 1 ? 'correu' : 'correus'} de benvinguda`
+        : `Confirmar importació (${rows.length} ${rows.length === 1 ? 'compte' : 'comptes'})`;
+
+    modal.innerHTML = `
+      <div class="card modal-card" style="max-width:860px;max-height:88dvh;overflow-y:auto;">
+        <div class="card-title">
+          <span>Previsualització d'Importació Excel / CSV</span>
+          <button id="sip-close" type="button" class="btn btn-secondary btn-sm" ${running ? 'disabled' : ''}>✕</button>
+        </div>
+
+        <p style="margin:0 0 10px 0;font-size:0.82rem;color:var(--text-muted);line-height:1.4;">
+          Fitxer carregat: <strong>${escapeHtml(sourceLabel)}</strong>. Revisa el resum abans de confirmar l'alta i l'enviament de correus.
+        </p>
+
+        <div class="kpi-grid" style="margin-bottom:12px;">
+          <div class="kpi-card">
+            <span>Altes noves</span>
+            <strong>${newCount}</strong>
+            <small>Comptes nous a crear</small>
+          </div>
+          <div class="kpi-card">
+            <span>Correus a enviar</span>
+            <strong style="color:var(--forest-green);">${inviteCount}</strong>
+            <small>Benvinguda amb enllaç ENS</small>
+          </div>
+          <div class="kpi-card">
+            <span>Actualitzacions</span>
+            <strong>${updateCount}</strong>
+            <small>Sense reenviar correu</small>
+          </div>
+          <div class="kpi-card">
+            <span>Files amb error</span>
+            <strong style="color:${parseErrors.length ? 'var(--brand-red)' : 'var(--text-main)'};">${parseErrors.length}</strong>
+            <small>S'ometran automàticament</small>
+          </div>
+        </div>
+
+        ${
+          tooMany
+            ? `<div class="sub-card" style="border-color:var(--brand-red);color:var(--brand-red);font-size:0.8rem;font-weight:700;margin-bottom:10px;">
+                 El fitxer supera el límit de 100 comptes per lot (${rows.length} files vàlides). Divideix l'Excel en blocs de màxim 100 files.
+               </div>`
+            : ''
+        }
+
+        <div class="sub-card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+          <label class="overlay-chip" style="font-size:0.78rem;">
+            <input id="sip-send-invites" type="checkbox" ${sendInvites ? 'checked' : ''} ${running ? 'disabled' : ''} />
+            Enviar correu de benvinguda (enllaç ENS) a totes les altes noves actives sense contrasenya manual
+          </label>
+          <span style="font-size:0.73rem;color:var(--text-muted);">Pausa automàtica SMTP entre enviaments</span>
+        </div>
+
+        ${
+          parseErrors.length
+            ? `<div class="sub-card" style="border-left:4px solid var(--brand-red);margin-bottom:10px;max-height:150px;overflow-y:auto;">
+                 <div style="font-size:0.78rem;font-weight:800;color:var(--brand-red);margin-bottom:6px;">
+                   Errors de validació detectats (${parseErrors.length} ${parseErrors.length === 1 ? 'fila omesa' : 'files omeses'}):
+                 </div>
+                 <table class="data-table">
+                   <thead><tr><th>Fila</th><th>Correu</th><th>Motiu</th></tr></thead>
+                   <tbody>
+                     ${parseErrors
+                       .map(
+                         (err) => `<tr>
+                           <td><strong>${escapeHtml(err.line)}</strong></td>
+                           <td>${escapeHtml(err.email || '—')}</td>
+                           <td style="color:var(--brand-red);">${escapeHtml(err.reason)}</td>
+                         </tr>`
+                       )
+                       .join('')}
+                   </tbody>
+                 </table>
+               </div>`
+            : ''
+        }
+
+        ${
+          classified.length
+            ? `<div class="sub-card" style="max-height:270px;overflow-y:auto;margin-bottom:12px;">
+                 <table class="data-table">
+                   <thead><tr><th>Fila</th><th>Acció</th><th>Correu</th><th>Indicatiu</th><th>Rol</th><th>Sector</th></tr></thead>
+                   <tbody>
+                     ${classified
+                       .map(
+                         (r) => `<tr>
+                           <td>${escapeHtml(r.line)}</td>
+                           <td><span class="pill ${r.meta.pillClass}">${escapeHtml(r.meta.pillText)}</span></td>
+                           <td>${escapeHtml(r.email)}</td>
+                           <td><strong>${escapeHtml(r.callsign)}</strong></td>
+                           <td>${escapeHtml(roleLabels[r.role] || r.role)}</td>
+                           <td>${escapeHtml(getSectorNameById(r.sector_id))}</td>
+                         </tr>`
+                       )
+                       .join('')}
+                   </tbody>
+                 </table>
+               </div>`
+            : '<p style="font-size:0.84rem;color:var(--text-muted);">No hi ha cap fila vàlida per importar. Corregeix els errors a l’Excel i torna-ho a provar.</p>'
+        }
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+          <button id="sip-cancel" type="button" class="btn btn-secondary" ${running ? 'disabled' : ''}>Cancel·lar</button>
+          <button id="sip-confirm" type="button" class="btn btn-forest" ${running || !classified.length || tooMany ? 'disabled' : ''}>
+            ${escapeHtml(ctaText)}
+          </button>
+        </div>
+      </div>
+    `;
+
+    modal.classList.remove('hidden');
+
+    const closeBtn = document.getElementById('sip-close');
+    const cancelBtn = document.getElementById('sip-cancel');
+    if (closeBtn) closeBtn.onclick = () => !running && modal.classList.add('hidden');
+    if (cancelBtn) cancelBtn.onclick = () => !running && modal.classList.add('hidden');
+
+    const chkInv = document.getElementById('sip-send-invites');
+    if (chkInv) {
+      chkInv.onchange = () => {
+        sendInvites = chkInv.checked;
+        render();
+      };
+    }
+
+    const confirmBtn = document.getElementById('sip-confirm');
+    if (confirmBtn) {
+      confirmBtn.onclick = async () => {
+        if (running || !rows.length || tooMany) return;
+        running = true;
+        render();
+        try {
+          const res = await syncService.bulkImportStaffUsers(rows, { sendInvites });
+          report = res || { created: 0, updated: 0, invitesSent: 0, errors: [], results: [] };
+          running = false;
+          render();
+          showToast(
+            `Lot completat: ${report.created || 0} altes (${report.invitesSent || 0} correus enviats), ${report.updated || 0} actualitzacions.`
+          );
+          if (typeof onCompleted === 'function') {
+            await onCompleted();
+          }
+        } catch (err) {
+          running = false;
+          render();
+          showToast(`Error processant l'Excel de personal: ${err.message}`);
+        }
+      };
+    }
+  };
+
+  render();
+}
 
 /* ============================================================================
  * 6. ARXIU DE VISUALS DESCARTADES (CONSULTA I RECUPERACIÓ EN 1 CLIC)

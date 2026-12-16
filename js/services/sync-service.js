@@ -5,7 +5,7 @@
  * - Suporta catàleg dinàmic de torres (`fixed_points`), fusió d'incidents i gestió de personal (`profiles`).
  * @project Guaita31T
  * @module services/sync-service
- * @version 3.4.1
+ * @version 3.4.2
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -269,12 +269,38 @@ class SimulatorAdapter {
     return { profile: created, generatedPassword: payload.password ? null : 'Simulador-2026!' };
   }
 
-  async bulkImportStaffUsers(rows = []) {
+  async listStaffEmails() {
+    const out = {};
+    for (const p of state.profiles) {
+      if (p.id && p.email) out[p.id] = p.email.toLowerCase();
+    }
+    return out;
+  }
+
+  async listStaffEmails() {
+    try {
+      const res = await this.invokeStaffAdmin({ action: 'list_staff_emails' });
+      const map = res?.emailsById && typeof res.emailsById === 'object' ? res.emailsById : {};
+      for (const p of state.profiles) {
+        if (map[p.id]) p.email = map[p.id];
+      }
+      return map;
+    } catch {
+      return {};
+    }
+  }
+
+  async bulkImportStaffUsers(rows = [], { sendInvites = true } = {}) {
     let created = 0;
     let updated = 0;
+    let invitesSent = 0;
     const errors = [];
-    for (const r of rows) {
+    const results = [];
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      const rowNum = Number(r.line) || i + 1;
       const email = String(r.email || '').trim().toLowerCase();
+      const isActive = r.is_active !== false;
       const idx = state.profiles.findIndex(
         (p) => (p.email && p.email.toLowerCase() === email) || p.callsign === r.callsign
       );
@@ -285,10 +311,17 @@ class SimulatorAdapter {
           callsign: r.callsign,
           role: r.role || state.profiles[idx].role,
           sector_id: r.sector_id || state.profiles[idx].sector_id,
-          is_active: r.is_active !== false
+          is_active: isActive
         };
         await offlineStorage.saveProfile(state.profiles[idx]);
         updated++;
+        results.push({
+          row: rowNum,
+          email,
+          callsign: r.callsign,
+          status: isActive ? 'updated' : 'deactivated',
+          detail: isActive ? 'Perfil existent actualitzat' : 'Compte existent bloquejat'
+        });
       } else {
         const rec = {
           id: generateUuid(),
@@ -297,16 +330,25 @@ class SimulatorAdapter {
           role: r.role || 'pvi',
           sector_id: r.sector_id || 'METRO_NORD',
           default_tower_id: null,
-          is_active: r.is_active !== false
+          is_active: isActive
         };
         state.profiles.push(rec);
         await offlineStorage.saveProfile(rec);
         created++;
+        const sentInvite = Boolean(sendInvites && !r.password && isActive);
+        if (sentInvite) invitesSent++;
+        results.push({
+          row: rowNum,
+          email,
+          callsign: r.callsign,
+          status: sentInvite ? 'invited' : 'created',
+          detail: sentInvite ? 'Alta simulada amb correu de benvinguda' : 'Alta simulada'
+        });
       }
     }
     state.profiles.sort((a, b) => a.callsign.localeCompare(b.callsign));
     notifyState('profiles_updated');
-    return { created, updated, errors };
+    return { ok: true, created, updated, invitesSent, errors, results };
   }
 
   async bulkDeactivateStaff({ sectorId = 'ALL', roles = ['pvi', 'tower', 'park_ranger'] } = {}) {
@@ -1922,17 +1964,37 @@ class DemoSandboxAdapter {
     return { profile: created, generatedPassword: payload.send_invite || payload.password ? null : 'DemoPVI-2027!', inviteSent: Boolean(payload.send_invite) };
   }
 
-  async bulkImportStaffUsers(rows = []) {
+  async listStaffEmails() {
+    const out = {};
+    for (const p of state.profiles) {
+      if (p.id && p.email) out[p.id] = p.email.toLowerCase();
+    }
+    return out;
+  }
+
+  async bulkImportStaffUsers(rows = [], { sendInvites = true } = {}) {
     let created = 0;
     let updated = 0;
-    for (const r of rows) {
+    let invitesSent = 0;
+    const results = [];
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      const rowNum = Number(r.line) || i + 1;
       const email = String(r.email || '').trim().toLowerCase();
+      const isActive = r.is_active !== false;
       const idx = state.profiles.findIndex(
         (p) => (p.email && p.email.toLowerCase() === email) || p.callsign === r.callsign
       );
       if (idx >= 0) {
-        state.profiles[idx] = { ...state.profiles[idx], ...r, email };
+        state.profiles[idx] = { ...state.profiles[idx], ...r, email, is_active: isActive };
         updated++;
+        results.push({
+          row: rowNum,
+          email,
+          callsign: r.callsign,
+          status: isActive ? 'updated' : 'deactivated',
+          detail: isActive ? 'Perfil demo actualitzat' : 'Perfil demo bloquejat'
+        });
       } else {
         state.profiles.push({
           id: `demo-user-${generateUuid().slice(0, 8)}`,
@@ -1941,14 +2003,23 @@ class DemoSandboxAdapter {
           role: r.role || 'pvi',
           sector_id: r.sector_id || 'METRO_NORD',
           default_tower_id: null,
-          is_active: r.is_active !== false
+          is_active: isActive
         });
         created++;
+        const sentInvite = Boolean(sendInvites && !r.password && isActive);
+        if (sentInvite) invitesSent++;
+        results.push({
+          row: rowNum,
+          email,
+          callsign: r.callsign,
+          status: sentInvite ? 'invited' : 'created',
+          detail: sentInvite ? 'Alta demo + correu simulat' : 'Alta demo creada'
+        });
       }
     }
     state.profiles.sort((a, b) => a.callsign.localeCompare(b.callsign));
     notifyState('profiles_updated');
-    return { created, updated, errors: [] };
+    return { ok: true, created, updated, invitesSent, errors: [], results };
   }
 
   async bulkDeactivateStaff({ sectorId = 'ALL', roles = ['pvi', 'tower', 'park_ranger'] } = {}) {

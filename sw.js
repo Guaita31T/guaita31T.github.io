@@ -2,14 +2,14 @@
  * @fileoverview Service Worker de Guaita31T: App Shell offline i memòria cau de tessel·les ICGC/OSM.
  * @project Guaita31T
  * @module sw
- * @version 3.4.1
+ * @version 3.4.2
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
-const SHELL_CACHE = 'guaita31t-shell-v3.4.1';
-const TILES_CACHE = 'guaita31t-tiles-v3.4.1';
+const SHELL_CACHE = 'guaita31t-shell-v3.4.2';
+const TILES_CACHE = 'guaita31t-tiles-v3.4.2';
 const MAX_TILES_CACHED = 900;
 
 const APP_SHELL_ASSETS = [
@@ -55,6 +55,8 @@ const APP_SHELL_ASSETS = [
   './js/ui/confirm-overlay.js',
   './js/utils/qr-svg.js',
   './js/utils/sanitize.js',
+  './js/utils/xlsx-reader.js',
+  './assets/templates/guaita31t_plantilla_personal.xlsx',
   './js/ui/coord-modals.js',
   './js/ui/demo-tour.js',
   './js/ui/coord-view.js',

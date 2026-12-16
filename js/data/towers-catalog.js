@@ -3,7 +3,7 @@
  * (12 xarxa Collserola/AMB + 9 xarxa DIBA en ETRS89 UTM 31T) i opcions de descripció de columna de fum.
  * @project Guaita31T
  * @module data/towers-catalog
- * @version 3.4.1
+ * @version 3.4.2
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -475,55 +475,85 @@ export function buildStaffCsvTemplate() {
  * Admet tant la plantilla en català (`Correu;Contrasenya;Indicatiu;Rol;Sector;Estat`)
  * com el format tècnic (`email,password,callsign,role,sector_id,is_active`), amb `;`, `,` o tabuladors.
  */
-export function parseStaffCsv(csvText) {
-  const cleaned = String(csvText || '').replace(/^\uFEFF/, '');
-  const lines = cleaned
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith('#'));
-  if (lines.length < 2) return { rows: [], errors: [] };
+const STAFF_HEADER_ALIASES = {
+  email: ['correu', 'email', 'correu electronic', 'mail', 'e-mail', 'usuari'],
+  callsign: ['indicatiu', 'callsign', 'codi', 'indicatiu oficial'],
+  role: ['rol', 'role', 'perfil', 'rol operatiu'],
+  sector: ['sector', 'sector_id', 'sector territorial'],
+  password: ['contrasenya', 'contrasenya (opcional)', 'contrasenya inicial', 'password', 'clau'],
+  status: ['estat', 'actiu', 'is_active', 'status']
+};
 
-  const headerLine = lines[0];
-  const sep = headerLine.includes(';') ? ';' : headerLine.includes('\t') ? '\t' : ',';
-  const headers = headerLine.split(sep).map((h) => stripAccents(h.replace(/^"|"$/g, '')));
+export function parseStaffMatrix(matrixRows = []) {
+  const nonEmpty = (matrixRows || []).filter(
+    (r) => Array.isArray(r?.cells) && r.cells.some((c) => String(c ?? '').trim() !== '')
+  );
+  if (nonEmpty.length < 2) return { rows: [], errors: [], headerRowNumber: 1 };
+
+  let headerIdx = 0;
+  for (let idx = 0; idx < Math.min(10, nonEmpty.length); idx++) {
+    const normCells = nonEmpty[idx].cells.map((c) => stripAccents(String(c ?? '').replace(/^"|"$/g, '')));
+    if (normCells.some((h) => STAFF_HEADER_ALIASES.email.includes(h))) {
+      headerIdx = idx;
+      break;
+    }
+  }
+
+  const headers = nonEmpty[headerIdx].cells.map((h) => stripAccents(String(h ?? '').replace(/^"|"$/g, '')));
   const findCol = (cols, aliases) => {
     for (const alias of aliases) {
       const i = headers.indexOf(alias);
-      if (i >= 0 && i < cols.length) return cols[i];
+      if (i >= 0 && i < cols.length) return String(cols[i] ?? '').trim();
     }
     return '';
   };
 
   const rows = [];
   const errors = [];
+  const seenEmails = new Map();
 
-  for (let i = 1; i < lines.length; i++) {
-    const cols = lines[i].split(sep).map((c) => c.trim().replace(/^"|"$/g, ''));
-    const email = findCol(cols, ['correu', 'email', 'correu electronic']).toLowerCase();
-    const callsign = findCol(cols, ['indicatiu', 'callsign', 'codi']).toUpperCase();
-    const roleRaw = normalizeStaffRoleCell(findCol(cols, ['rol', 'role', 'perfil']));
-    const sector_id = normalizeStaffSectorCell(findCol(cols, ['sector', 'sector_id']));
-    const password = findCol(cols, ['contrasenya', 'password', 'clau']);
-    const is_active = parseBooleanCell(findCol(cols, ['estat', 'actiu', 'is_active', 'status']), true);
+  for (let i = headerIdx + 1; i < nonEmpty.length; i++) {
+    const entry = nonEmpty[i];
+    const lineNum = Number(entry.rowNumber) || i + 1;
+    const cols = entry.cells.map((c) => String(c ?? '').trim().replace(/^"|"$/g, ''));
+    if (!cols.some((c) => c !== '')) continue;
+
+    const email = findCol(cols, STAFF_HEADER_ALIASES.email).toLowerCase();
+    const callsign = findCol(cols, STAFF_HEADER_ALIASES.callsign).toUpperCase();
+    const roleRaw = normalizeStaffRoleCell(findCol(cols, STAFF_HEADER_ALIASES.role));
+    const sector_id = normalizeStaffSectorCell(findCol(cols, STAFF_HEADER_ALIASES.sector));
+    const password = findCol(cols, STAFF_HEADER_ALIASES.password);
+    const is_active = parseBooleanCell(findCol(cols, STAFF_HEADER_ALIASES.status), true);
 
     if (!STAFF_EMAIL_RE.test(email)) {
-      errors.push({ line: i + 1, email, reason: 'Correu invàlid' });
+      errors.push({ line: lineNum, email, callsign, reason: 'Correu electrònic invàlid' });
+      continue;
+    }
+    if (seenEmails.has(email)) {
+      errors.push({
+        line: lineNum,
+        email,
+        callsign,
+        reason: `Correu duplicat al fitxer (ja apareix a la fila ${seenEmails.get(email)})`
+      });
       continue;
     }
     if (!callsign) {
-      errors.push({ line: i + 1, email, reason: 'Indicatiu buit' });
+      errors.push({ line: lineNum, email, callsign, reason: 'Indicatiu oficial buit' });
       continue;
     }
     if (!VALID_STAFF_CSV_ROLES.has(roleRaw)) {
-      errors.push({ line: i + 1, email, reason: `Rol no vàlid (${roleRaw})` });
+      errors.push({ line: lineNum, email, callsign, reason: `Rol no vàlid (${roleRaw})` });
       continue;
     }
     if (password && password.length < 8) {
-      errors.push({ line: i + 1, email, reason: 'Contrasenya inferior a 8 caràcters' });
+      errors.push({ line: lineNum, email, callsign, reason: 'Contrasenya inferior a 8 caràcters' });
       continue;
     }
 
+    seenEmails.set(email, lineNum);
     rows.push({
+      line: lineNum,
       email,
       password,
       callsign,
@@ -533,5 +563,27 @@ export function parseStaffCsv(csvText) {
     });
   }
 
-  return { rows, errors };
+  return { rows, errors, headerRowNumber: Number(nonEmpty[headerIdx].rowNumber) || headerIdx + 1 };
+}
+
+export function parseStaffCsv(csvText) {
+  const cleaned = String(csvText || '').replace(/^\uFEFF/, '');
+  const rawLines = cleaned.split(/\r?\n/);
+  const matrix = [];
+  let sep = null;
+
+  for (let idx = 0; idx < rawLines.length; idx++) {
+    const trimmed = rawLines[idx].trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    if (!sep) {
+      sep = trimmed.includes(';') ? ';' : trimmed.includes('\t') ? '\t' : ',';
+    }
+    matrix.push({
+      rowNumber: idx + 1,
+      cells: trimmed.split(sep).map((c) => c.trim().replace(/^"|"$/g, ''))
+    });
+  }
+
+  const parsed = parseStaffMatrix(matrix);
+  return { rows: parsed.rows, errors: parsed.errors };
 }

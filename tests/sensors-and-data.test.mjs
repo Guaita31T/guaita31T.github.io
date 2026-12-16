@@ -3,7 +3,7 @@
  * i sanejament de catàleg de torres (normalizeTowerRecord, parseTowersCsv).
  * Execució: node --test tests/sensors-and-data.test.mjs
  * @project Guaita31T
- * @version 3.4.1
+ * @version 3.4.2
  */
 
 import test from 'node:test';
@@ -364,8 +364,8 @@ test('11. parseStaffCsv + buildStaffCsvTemplate: suporta plantilla Excel en cata
   assert.equal(rows[2].is_active, false);
 });
 
-test('12. Configuració pre-auditoria v3.4.1: versió unificada, portal ciutadà desactivat i codi base sense claus', () => {
-  assert.equal(APP_VERSION, '3.4.1');
+test('12. Configuració pre-auditoria v3.4.2: versió unificada, portal ciutadà desactivat i codi base sense claus', () => {
+  assert.equal(APP_VERSION, '3.4.2');
   assert.equal(FEATURE_FLAGS.citizenPortalEnabled, false);
   assert.equal(FEATURE_FLAGS.staffAdminEdgeFunctionName, 'manage-staff-users');
   // Sense env.js carregat a Node, el codi base no conté credencials hardcodejades
@@ -498,4 +498,37 @@ test('15. Vista 3D Tàctica: generació GeoJSON (cons, raigs, el·lipse, torres)
   assert.equal(cam.pitch, 72);
   assert.ok(cam.bearing > 120 && cam.bearing < 160);
   assert.ok(cam.zoom >= 11 && cam.zoom <= 14);
+});
+
+test('16. Lector natiu Excel (.xlsx) sobre la plantilla oficial i detecció de duplicats (v3.4.2)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { readXlsxWorkbook, pickStaffWorksheet } = await import('../js/utils/xlsx-reader.js');
+  const { parseStaffMatrix } = await import('../js/data/towers-catalog.js');
+
+  const xlsxBuf = readFileSync(new URL('../assets/templates/guaita31t_plantilla_personal.xlsx', import.meta.url));
+  const wb = await readXlsxWorkbook(new Uint8Array(xlsxBuf));
+  assert.ok(wb.sheets.length >= 3);
+
+  const sheet = pickStaffWorksheet(wb);
+  assert.equal(sheet.name, 'Personal');
+
+  const parsed = parseStaffMatrix(sheet.rows);
+  assert.equal(parsed.errors.length, 0);
+  assert.equal(parsed.rows.length, 4);
+  assert.equal(parsed.rows[0].email, 'agent01@diba.cat');
+  assert.equal(parsed.rows[0].callsign, 'AG-MN-01');
+  assert.equal(parsed.rows[0].role, 'pvi');
+  assert.equal(parsed.rows[0].sector_id, 'METRO_NORD');
+  assert.equal(parsed.rows[0].is_active, true);
+  assert.equal(parsed.rows[0].password, '');
+  assert.equal(parsed.rows[3].is_active, false);
+
+  const dupTest = parseStaffMatrix([
+    { rowNumber: 1, cells: ['Correu', 'Indicatiu', 'Rol', 'Sector', 'Estat'] },
+    { rowNumber: 2, cells: ['dup@diba.cat', 'AG-1', 'Vigilant', 'Metropolità Nord', 'Actiu'] },
+    { rowNumber: 3, cells: ['dup@diba.cat', 'AG-2', 'Vigilant', 'Metropolità Nord', 'Actiu'] }
+  ]);
+  assert.equal(dupTest.rows.length, 1);
+  assert.equal(dupTest.errors.length, 1);
+  assert.equal(dupTest.errors[0].line, 3);
 });
