@@ -18,7 +18,7 @@
  *   (La funció verifica internament el JWT amb sbAdmin.auth.getUser(jwt) i exigeix role='coord'.)
  *
  * @project Guaita31T
- * @version 3.4.0
+ * @version 3.4.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -62,6 +62,38 @@ function normalizeRole(raw: unknown): string {
 function normalizeSector(raw: unknown): string {
   const s = typeof raw === 'string' ? raw.trim().toUpperCase().slice(0, 40) : '';
   return s || 'METRO_NORD';
+}
+
+function getRoleDisplayLabel(role: string): string {
+  const labels: Record<string, string> = {
+    coord: 'Coordinació / Sala de Control',
+    pvi: 'Vigilant / Agent PVI',
+    tower: 'Torre / Punt de Guaita',
+    park_ranger: 'Guarda de Parc Natural'
+  };
+  return labels[role] || role;
+}
+
+function getSectorDisplayLabel(sectorId: string): string {
+  const sectors: Record<string, string> = {
+    METRO_NORD: 'Metropolità Nord',
+    METRO_SUD: 'Metropolità Sud',
+    CAT_CENTRAL: 'Catalunya Central'
+  };
+  return sectors[sectorId] || sectorId;
+}
+
+function sanitizeRedirectUrl(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return undefined;
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return undefined;
+  }
 }
 
 function generateTempPassword(): string {
@@ -162,6 +194,8 @@ Deno.serve(async (req: Request) => {
 
   // =========================================================================
   // ACCIÓ 1: Alta individual d'usuari (auth.users + public.profiles)
+  // Suporta tant invitació per correu amb enllaç d'un sol ús (Via 1 · Opció A)
+  // com alta directa amb contrasenya manual.
   // =========================================================================
   if (action === 'create_user') {
     const email = normalizeEmail(body.email);
@@ -169,8 +203,9 @@ Deno.serve(async (req: Request) => {
     const role = normalizeRole(body.role);
     const sectorId = normalizeSector(body.sector_id);
     const isActive = body.is_active !== false;
+    const sendInvite = body.send_invite === true;
+    const redirectTo = sanitizeRedirectUrl(body.redirect_to);
     const rawPassword = typeof body.password === 'string' ? body.password.trim() : '';
-    const password = rawPassword || generateTempPassword();
 
     if (!EMAIL_REGEX.test(email)) {
       return jsonResponse({ error: 'INVALID_EMAIL', message: 'Adreça de correu electrònic invàlida.' }, 400);
@@ -181,24 +216,68 @@ Deno.serve(async (req: Request) => {
     if (!role) {
       return jsonResponse({ error: 'INVALID_ROLE', message: 'Rol no vàlid (coord, pvi, tower o park_ranger).' }, 400);
     }
-    if (password.length < 8) {
-      return jsonResponse({ error: 'WEAK_PASSWORD', message: 'La contrasenya ha de tenir com a mínim 8 caràcters.' }, 400);
-    }
 
-    const { data: createdAuth, error: createErr } = await sbAdmin.auth.admin.createUser({
-      email,
-      password,
-      email_confirm: true,
-      user_metadata: { callsign, role, sector_id: sectorId }
-    });
+    let createdUserId = '';
+    let generatedPassword: string | null = null;
+    let inviteSent = false;
 
-    if (createErr || !createdAuth?.user) {
-      const msg = createErr?.message || 'No s’ha pogut crear l’usuari a Supabase Auth.';
-      return jsonResponse({ error: 'AUTH_CREATE_FAILED', message: msg }, 400);
+    if (sendInvite) {
+      const inviteMetadata = {
+        callsign,
+        role,
+        role_label: getRoleDisplayLabel(role),
+        sector_id: sectorId,
+        sector_name: getSectorDisplayLabel(sectorId)
+      };
+      const { data: invitedAuth, error: inviteErr } = await sbAdmin.auth.admin.inviteUserByEmail(email, {
+        ...(redirectTo ? { redirectTo } : {}),
+        data: inviteMetadata
+      });
+
+      if (inviteErr || !invitedAuth?.user) {
+        const rawMsg = inviteErr?.message || 'No s’ha pogut enviar la invitació per correu.';
+        if (/already been registered|already exists/i.test(rawMsg)) {
+          return jsonResponse(
+            {
+              error: 'EMAIL_ALREADY_EXISTS',
+              message: 'Aquest correu ja està registrat. Fes servir el botó «Enllaç clau» de la seva fila per enviar-li un accés.'
+            },
+            400
+          );
+        }
+        return jsonResponse(
+          {
+            error: 'INVITE_EMAIL_FAILED',
+            message: `Error enviant el correu de benvinguda (${rawMsg}). Revisa la configuració SMTP a Supabase Authentication → SMTP Settings.`
+          },
+          400
+        );
+      }
+      createdUserId = invitedAuth.user.id;
+      inviteSent = true;
+    } else {
+      const password = rawPassword || generateTempPassword();
+      if (password.length < 8) {
+        return jsonResponse({ error: 'WEAK_PASSWORD', message: 'La contrasenya ha de tenir com a mínim 8 caràcters.' }, 400);
+      }
+
+      const { data: createdAuth, error: createErr } = await sbAdmin.auth.admin.createUser({
+        email,
+        password,
+        email_confirm: true,
+        user_metadata: { callsign, role, sector_id: sectorId }
+      });
+
+      if (createErr || !createdAuth?.user) {
+        const msg = createErr?.message || 'No s’ha pogut crear l’usuari a Supabase Auth.';
+        return jsonResponse({ error: 'AUTH_CREATE_FAILED', message: msg }, 400);
+      }
+      createdUserId = createdAuth.user.id;
+      generatedPassword = rawPassword ? null : password;
     }
 
     const profileRow = {
-      id: createdAuth.user.id,
+      id: createdUserId,
       callsign,
       role,
       sector_id: sectorId,
@@ -215,8 +294,7 @@ Deno.serve(async (req: Request) => {
       .single();
 
     if (upsertErr) {
-      // Rollback net si falla el perfil per no deixar usuaris orfes
-      await sbAdmin.auth.admin.deleteUser(createdAuth.user.id).catch(() => {});
+      await sbAdmin.auth.admin.deleteUser(createdUserId).catch(() => {});
       return jsonResponse({ error: 'PROFILE_UPSERT_FAILED', message: upsertErr.message }, 500);
     }
 
@@ -224,7 +302,8 @@ Deno.serve(async (req: Request) => {
       {
         ok: true,
         profile: { ...savedProfile, email },
-        generatedPassword: rawPassword ? null : password
+        generatedPassword,
+        inviteSent
       },
       201
     );
@@ -303,26 +382,50 @@ Deno.serve(async (req: Request) => {
         updated++;
         processedProfiles.push({ ...updProf, email });
       } else {
-        const password = rawPassword || generateTempPassword();
-        if (password.length < 8) {
-          errors.push({ row: rowNum, email, error: 'Contrasenya < 8 caràcters' });
-          continue;
+        const sendInvites = body.send_invites === true;
+        const redirectTo = sanitizeRedirectUrl(body.redirect_to);
+        let newUserId = '';
+
+        if (!rawPassword && sendInvites) {
+          const { data: invAuth, error: invErr } = await sbAdmin.auth.admin.inviteUserByEmail(email, {
+            ...(redirectTo ? { redirectTo } : {}),
+            data: {
+              callsign,
+              role,
+              role_label: getRoleDisplayLabel(role),
+              sector_id: sectorId,
+              sector_name: getSectorDisplayLabel(sectorId)
+            }
+          });
+          if (invErr || !invAuth?.user) {
+            errors.push({ row: rowNum, email, error: invErr?.message || 'Error enviant invitació SMTP' });
+            continue;
+          }
+          newUserId = invAuth.user.id;
+        } else {
+          const password = rawPassword || generateTempPassword();
+          if (password.length < 8) {
+            errors.push({ row: rowNum, email, error: 'Contrasenya < 8 caràcters' });
+            continue;
+          }
+          const { data: createdAuth, error: cErr } = await sbAdmin.auth.admin.createUser({
+            email,
+            password,
+            email_confirm: true,
+            user_metadata: { callsign, role, sector_id: sectorId }
+          });
+          if (cErr || !createdAuth?.user) {
+            errors.push({ row: rowNum, email, error: cErr?.message || 'Error Auth' });
+            continue;
+          }
+          newUserId = createdAuth.user.id;
         }
-        const { data: createdAuth, error: cErr } = await sbAdmin.auth.admin.createUser({
-          email,
-          password,
-          email_confirm: true,
-          user_metadata: { callsign, role, sector_id: sectorId }
-        });
-        if (cErr || !createdAuth?.user) {
-          errors.push({ row: rowNum, email, error: cErr?.message || 'Error Auth' });
-          continue;
-        }
+
         const { data: newProf, error: pErr } = await sbAdmin
           .from('profiles')
           .upsert(
             {
-              id: createdAuth.user.id,
+              id: newUserId,
               callsign,
               role,
               sector_id: sectorId,
@@ -334,11 +437,11 @@ Deno.serve(async (req: Request) => {
           .single();
 
         if (pErr) {
-          await sbAdmin.auth.admin.deleteUser(createdAuth.user.id).catch(() => {});
+          await sbAdmin.auth.admin.deleteUser(newUserId).catch(() => {});
           errors.push({ row: rowNum, email, error: pErr.message });
           continue;
         }
-        existingByEmail.set(email, createdAuth.user.id);
+        existingByEmail.set(email, newUserId);
         created++;
         processedProfiles.push({ ...newProf, email });
       }
@@ -449,6 +552,69 @@ Deno.serve(async (req: Request) => {
     await sbAdmin.from('profiles').delete().eq('id', targetUserId);
 
     return jsonResponse({ ok: true, deletedUserId: targetUserId });
+  }
+
+  // =========================================================================
+  // ACCIÓ 6: Enviar o reenviar correu d'activació / restabliment de contrasenya
+  // =========================================================================
+  if (action === 'send_password_link') {
+    const targetUserId = typeof body.user_id === 'string' ? body.user_id.trim() : '';
+    const redirectTo = sanitizeRedirectUrl(body.redirect_to);
+    if (!targetUserId) {
+      return jsonResponse({ error: 'INVALID_PARAMS', message: 'Falta l’identificador de l’usuari.' }, 400);
+    }
+
+    const { data: targetUserRes, error: getUErr } = await sbAdmin.auth.admin.getUserById(targetUserId);
+    const targetUser = targetUserRes?.user;
+    const targetEmail = targetUser?.email ? targetUser.email.trim().toLowerCase() : '';
+    if (getUErr || !targetEmail) {
+      return jsonResponse(
+        { error: 'USER_NOT_FOUND', message: 'No s’ha trobat l’adreça de correu d’aquest usuari a Supabase Auth.' },
+        404
+      );
+    }
+
+    const { data: targetProf } = await sbAdmin
+      .from('profiles')
+      .select('callsign, role, sector_id, is_active')
+      .eq('id', targetUserId)
+      .maybeSingle();
+
+    if (targetProf && targetProf.is_active === false) {
+      return jsonResponse(
+        { error: 'USER_INACTIVE', message: 'Aquest compte està bloquejat. Activa’l abans d’enviar-li l’enllaç.' },
+        400
+      );
+    }
+
+    // Si l'usuari encara no ha confirmat/iniciat sessió mai, reenviem la invitació completa de benvinguda
+    const isPendingInvite = !targetUser.email_confirmed_at && !targetUser.last_sign_in_at;
+    if (isPendingInvite) {
+      const { error: reinviteErr } = await sbAdmin.auth.admin.inviteUserByEmail(targetEmail, {
+        ...(redirectTo ? { redirectTo } : {}),
+        data: {
+          callsign: targetProf?.callsign || 'AGENT',
+          role: targetProf?.role || 'pvi',
+          role_label: getRoleDisplayLabel(targetProf?.role || 'pvi'),
+          sector_id: targetProf?.sector_id || 'METRO_NORD',
+          sector_name: getSectorDisplayLabel(targetProf?.sector_id || 'METRO_NORD')
+        }
+      });
+      if (reinviteErr) {
+        return jsonResponse({ error: 'REINVITE_FAILED', message: reinviteErr.message }, 400);
+      }
+      return jsonResponse({ ok: true, mode: 'invite', email: targetEmail });
+    }
+
+    // Si l'usuari ja existia, enviem correu de restabliment de contrasenya d'un sol ús
+    const { error: recErr } = await sbAdmin.auth.resetPasswordForEmail(
+      targetEmail,
+      redirectTo ? { redirectTo } : undefined
+    );
+    if (recErr) {
+      return jsonResponse({ error: 'RECOVERY_EMAIL_FAILED', message: recErr.message }, 400);
+    }
+    return jsonResponse({ ok: true, mode: 'recovery', email: targetEmail });
   }
 
   return jsonResponse({ error: 'UNKNOWN_ACTION', message: `Acció no suportada: ${action}` }, 400);

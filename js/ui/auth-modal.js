@@ -3,7 +3,7 @@
  * amb validació estricta del perfil assignat a cada usuari individual.
  * @project Guaita31T
  * @module ui/auth-modal
- * @version 3.4.0
+ * @version 3.4.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -67,6 +67,9 @@ export function openAuthModal(portal = 'agent') {
                  <button type="submit" class="btn ${isCoordTab ? 'btn-primary' : 'btn-forest'} btn-lg">
                    ${isCoordTab ? 'Entrar a Coordinació' : 'Entrar com a Vigilant / Agent'}
                  </button>
+                 <button type="button" id="auth-forgot-pass" class="btn btn-secondary btn-sm" style="margin-top:2px;">
+                   Has oblidat la contrasenya? Envia enllaç al correu
+                 </button>
                </form>`
         }
       </div>
@@ -107,9 +110,137 @@ export function openAuthModal(portal = 'agent') {
           showToast(err.message || "Error d'accés.");
         }
       };
+
+      const forgotBtn = document.getElementById('auth-forgot-pass');
+      if (forgotBtn) {
+        forgotBtn.onclick = async () => {
+          const emailInput = document.getElementById('auth-email');
+          const emailVal = emailInput?.value.trim() || '';
+          if (!emailVal) {
+            showToast('Escriu primer el teu correu electrònic al camp Usuari i torna a clicar.');
+            emailInput?.focus();
+            return;
+          }
+          forgotBtn.disabled = true;
+          forgotBtn.textContent = 'Enviant enllaç...';
+          try {
+            await authService.requestPasswordReset(emailVal);
+            showToast(`Enllaç de restabliment enviat a ${emailVal}. Revisa la safata d'entrada.`);
+          } catch (err) {
+            showToast(`No s'ha pogut enviar el correu: ${err.message}`);
+          } finally {
+            forgotBtn.disabled = false;
+            forgotBtn.textContent = 'Has oblidat la contrasenya? Envia enllaç al correu';
+          }
+        };
+      }
     }
   };
 
   renderModal();
   modal.classList.remove('hidden');
+}
+
+/**
+ * Modal d'activació de compte / definició de contrasenya personal quan l'usuari
+ * obre l'enllaç segur d'un sol ús rebut al seu correu electrònic (Via 1 · Opció A).
+ */
+export function openSetPasswordModal() {
+  if (!authService.needsPasswordSetup()) return;
+
+  let modal = document.getElementById('set-password-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'set-password-modal';
+    modal.className = 'modal-backdrop';
+    document.body.appendChild(modal);
+  }
+
+  const profile = authService.profile;
+  const isInvite = authService.pendingPasswordSetupType === 'invite';
+  const email = authService.user?.email || '';
+
+  modal.innerHTML = `
+    <div class="card modal-card" style="width:100%;max-width:440px;">
+      <div class="card-title">
+        <span>${isInvite ? 'Activació de Compte · Guaita31T' : 'Nova Contrasenya · Guaita31T'}</span>
+      </div>
+      <p style="margin:0 0 10px 0;font-size:0.84rem;color:var(--text-muted);line-height:1.45;">
+        ${
+          isInvite
+            ? 'Benvingut/da! Tria la teva contrasenya personal per completar l’alta operativa i accedir directament al teu tauler.'
+            : 'Introdueix una nova contrasenya segura per restablir l’accés al teu compte.'
+        }
+      </p>
+      ${
+        profile
+          ? `<div class="sub-card" style="margin-bottom:12px;font-size:0.82rem;line-height:1.5;">
+               <div><strong>Indicatiu oficial:</strong> ${escapeHtml(profile.callsign)}</div>
+               <div><strong>Perfil:</strong> ${escapeHtml(authService.getRoleDisplayName())} · <strong>Sector:</strong> ${escapeHtml(profile.sector_id)}</div>
+               ${email ? `<div style="color:var(--text-muted);font-size:0.76rem;">Usuari: ${escapeHtml(email)}</div>` : ''}
+             </div>`
+          : ''
+      }
+      <form id="set-pass-form" style="display:flex;flex-direction:column;gap:10px;">
+        <label class="field-lbl">Nova contrasenya (mínim 8 caràcters)
+          <input id="sp-pass-1" type="password" minlength="8" required autocomplete="new-password" placeholder="Escriu una contrasenya segura" autofocus />
+        </label>
+        <label class="field-lbl">Confirma la contrasenya
+          <input id="sp-pass-2" type="password" minlength="8" required autocomplete="new-password" placeholder="Torna a escriure la contrasenya" />
+        </label>
+        <label class="overlay-chip" style="justify-content:flex-start;">
+          <input id="sp-show-pass" type="checkbox" />
+          Mostrar contrasenya
+        </label>
+        <button id="sp-submit" type="submit" class="btn btn-forest btn-lg">
+          Desar contrasenya i entrar
+        </button>
+      </form>
+    </div>
+  `;
+
+  modal.classList.remove('hidden');
+
+  const p1 = document.getElementById('sp-pass-1');
+  const p2 = document.getElementById('sp-pass-2');
+  const showChk = document.getElementById('sp-show-pass');
+  if (showChk) {
+    showChk.onchange = () => {
+      const t = showChk.checked ? 'text' : 'password';
+      p1.type = t;
+      p2.type = t;
+    };
+  }
+
+  document.getElementById('set-pass-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const pass1 = p1.value.trim();
+    const pass2 = p2.value.trim();
+    if (pass1.length < 8) {
+      showToast('La contrasenya ha de tenir com a mínim 8 caràcters.');
+      p1.focus();
+      return;
+    }
+    if (pass1 !== pass2) {
+      showToast('Les dues contrasenyes no coincideixen.');
+      p2.focus();
+      return;
+    }
+    const btn = document.getElementById('sp-submit');
+    btn.disabled = true;
+    btn.textContent = 'Desant contrasenya...';
+    try {
+      const activeProf = await authService.completePasswordSetup(pass1);
+      if (syncService.pullRemoteSnapshot) {
+        await syncService.pullRemoteSnapshot();
+        syncService.subscribeRealtime();
+      }
+      modal.classList.add('hidden');
+      showToast(`Compte activat! Connectat com a ${activeProf.callsign} (${authService.getRoleDisplayName()}).`);
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = 'Desar contrasenya i entrar';
+      showToast(err.message || 'Error desant la contrasenya.');
+    }
+  };
 }

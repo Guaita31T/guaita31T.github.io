@@ -6,7 +6,7 @@
  * 3) Incident amb 3 visuals i 1 outlier al Baix Montseny (T-CELLECS i T-SANTELIES).
  * @project Guaita31T
  * @module services/simulator
- * @version 3.4.0
+ * @version 3.4.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).

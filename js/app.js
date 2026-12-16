@@ -3,7 +3,7 @@
  * accés diferenciat Coordinació vs Vigilant / Agent, Mode Dia/Nit, avís acústic i offline.
  * @project Guaita31T
  * @module app
- * @version 3.4.0
+ * @version 3.4.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -17,7 +17,7 @@ import { authService } from './services/auth-service.js';
 import { audioAlert } from './services/audio-alert.js';
 import { pwaInstall, openAboutModal } from './services/pwa-install.js';
 import { loadDibaDemoScenarios } from './services/simulator.js';
-import { openAuthModal } from './ui/auth-modal.js';
+import { openAuthModal, openSetPasswordModal } from './ui/auth-modal.js';
 import { renderCoordView } from './ui/coord-view.js';
 import { renderFieldView } from './ui/field-view.js';
 import { renderCitizenView } from './ui/citizen-view.js';
@@ -246,11 +246,15 @@ async function bootstrap() {
     if (
       reason === 'auth_signed_in' ||
       reason === 'auth_signed_out' ||
+      reason === 'password_setup_required' ||
       (reason === 'app_settings_updated' && !authService.isAuthenticatedStaff())
     ) {
       state.role = authService.getDefaultView(syncService.mode);
     }
     renderActiveView();
+    if (reason === 'password_setup_required' && authService.needsPasswordSetup()) {
+      openSetPasswordModal();
+    }
   });
 
   // Mode Visor directe de Focus ICGC (?focus=lat,lon) sense requerir autenticació
@@ -287,6 +291,15 @@ async function bootstrap() {
 
   state.role = authService.getDefaultView(syncService.mode);
   renderActiveView();
+
+  if (authService.authCallbackError) {
+    showToast(authService.authCallbackError);
+    authService.authCallbackError = null;
+  }
+  if (authService.needsPasswordSetup()) {
+    openSetPasswordModal();
+    return;
+  }
 
   const params = new URLSearchParams(window.location.search);
   const acc = params.get('acc');

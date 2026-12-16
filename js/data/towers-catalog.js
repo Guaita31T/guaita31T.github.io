@@ -3,7 +3,7 @@
  * (12 xarxa Collserola/AMB + 9 xarxa DIBA en ETRS89 UTM 31T) i opcions de descripció de columna de fum.
  * @project Guaita31T
  * @module data/towers-catalog
- * @version 3.4.0
+ * @version 3.4.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -462,8 +462,8 @@ function parseBooleanCell(raw, defaultValue = true) {
 export function buildStaffCsvTemplate() {
   const rows = [
     ['Correu', 'Contrasenya', 'Indicatiu', 'Rol', 'Sector', 'Estat'],
-    ['agent01@diba.cat', 'Campanya2026!', 'AG-MN-01', 'Vigilant', 'Metropolità Nord', 'Actiu'],
-    ['torre.obac@diba.cat', 'GuaitaObac26!', 'T-OBAC', 'Torre', 'Metropolità Nord', 'Actiu'],
+    ['agent01@diba.cat', '', 'AG-MN-01', 'Vigilant', 'Metropolità Nord', 'Actiu'],
+    ['torre.obac@diba.cat', '', 'T-OBAC', 'Torre', 'Metropolità Nord', 'Actiu'],
     ['guarda01@diba.cat', 'ParcNatural26!', 'GP-01', 'Guarda de Parc', 'Catalunya Central', 'Actiu'],
     ['agent.baixa@diba.cat', '', 'AG-MS-04', 'Vigilant', 'Metropolità Sud', 'Bloquejat']
   ];

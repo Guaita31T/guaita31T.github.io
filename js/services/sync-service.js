@@ -5,7 +5,7 @@
  * - Suporta catàleg dinàmic de torres (`fixed_points`), fusió d'incidents i gestió de personal (`profiles`).
  * @project Guaita31T
  * @module services/sync-service
- * @version 3.4.0
+ * @version 3.4.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -23,7 +23,7 @@ import {
 import { TOWERS_CATALOG, normalizeTowerRecord } from '../data/towers-catalog.js';
 import { offlineStorage } from './storage-offline.js';
 import { SUPABASE_CONFIG, FEATURE_FLAGS, hasSupabaseCredentials } from '../config/supabase-config.js';
-import { getSupabaseClient, authService, getOrCreateCitizenDeviceHash } from './auth-service.js';
+import { getSupabaseClient, authService, getOrCreateCitizenDeviceHash, getAppRedirectUrl } from './auth-service.js';
 import { audioAlert } from './audio-alert.js';
 
 const CHANNEL_NAME = 'guaita31t_realtime_bus';
@@ -328,6 +328,12 @@ class SimulatorAdapter {
     await offlineStorage.deleteProfile(userId);
     notifyState('profiles_updated');
     return { ok: true, deletedUserId: userId };
+  }
+
+  async sendStaffPasswordLink(userId) {
+    const prof = state.profiles.find((p) => p.id === userId);
+    if (!prof) throw new Error('Usuari no trobat.');
+    return { ok: true, mode: 'invite', email: prof.email || `${prof.callsign.toLowerCase()}@diba.cat` };
   }
 
   async loadAppSettings() {
@@ -941,12 +947,14 @@ class SupabaseAdapter {
     const res = await this.invokeStaffAdmin({
       action: 'create_user',
       email: payload.email,
-      password: payload.password,
+      password: payload.password || '',
       callsign: payload.callsign,
       role: payload.role,
       sector_id: payload.sector_id,
       default_tower_id: payload.default_tower_id || null,
-      is_active: payload.is_active !== false
+      is_active: payload.is_active !== false,
+      send_invite: payload.send_invite === true,
+      redirect_to: getAppRedirectUrl()
     });
     if (res?.profile) {
       const idx = state.profiles.findIndex((p) => p.id === res.profile.id);
@@ -960,13 +968,23 @@ class SupabaseAdapter {
     return res;
   }
 
-  async bulkImportStaffUsers(rows = []) {
+  async bulkImportStaffUsers(rows = [], { sendInvites = true } = {}) {
     const res = await this.invokeStaffAdmin({
       action: 'bulk_import',
-      users: rows
+      users: rows,
+      send_invites: Boolean(sendInvites),
+      redirect_to: getAppRedirectUrl()
     });
     await this.loadProfiles();
     return res;
+  }
+
+  async sendStaffPasswordLink(userId) {
+    return this.invokeStaffAdmin({
+      action: 'send_password_link',
+      user_id: userId,
+      redirect_to: getAppRedirectUrl()
+    });
   }
 
   async bulkDeactivateStaff({ sectorId = 'ALL', roles = ['pvi', 'tower', 'park_ranger'] } = {}) {
@@ -1901,7 +1919,7 @@ class DemoSandboxAdapter {
     state.profiles.push(created);
     state.profiles.sort((a, b) => a.callsign.localeCompare(b.callsign));
     notifyState('profiles_updated');
-    return { profile: created, generatedPassword: payload.password ? null : 'DemoPVI-2026!' };
+    return { profile: created, generatedPassword: payload.send_invite || payload.password ? null : 'DemoPVI-2027!', inviteSent: Boolean(payload.send_invite) };
   }
 
   async bulkImportStaffUsers(rows = []) {
@@ -1950,6 +1968,12 @@ class DemoSandboxAdapter {
     state.profiles = state.profiles.filter((p) => p.id !== userId);
     notifyState('profiles_updated');
     return { ok: true, deletedUserId: userId };
+  }
+
+  async sendStaffPasswordLink(userId) {
+    const prof = state.profiles.find((p) => p.id === userId);
+    if (!prof) throw new Error('Perfil demo no trobat.');
+    return { ok: true, mode: 'invite', email: prof.email || `${prof.callsign.toLowerCase()}@diba.cat` };
   }
 
   async loadAppSettings() {

@@ -3,7 +3,7 @@
  * Vigilant / Agent), amb compte individual per agent i neteja segura en tancar sessió.
  * @project Guaita31T
  * @module services/auth-service
- * @version 3.4.0
+ * @version 3.4.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -38,9 +38,27 @@ export function getOrCreateCitizenDeviceHash() {
   return hash;
 }
 
+export function getAppRedirectUrl() {
+  if (typeof window === 'undefined') return '';
+  return `${window.location.origin}${window.location.pathname}`;
+}
+
+function cleanAuthCallbackUrl() {
+  if (typeof window === 'undefined' || !window.history?.replaceState) return;
+  const url = new URL(window.location.href);
+  ['code', 'token_hash', 'type', 'error', 'error_code', 'error_description'].forEach((k) =>
+    url.searchParams.delete(k)
+  );
+  url.hash = '';
+  const cleanHref = `${url.origin}${url.pathname}${url.search}`;
+  window.history.replaceState({}, document.title, cleanHref);
+}
+
 export const authService = {
   user: null,
   profile: null,
+  pendingPasswordSetupType: null, // 'invite' | 'recovery' | null
+  authCallbackError: null,
 
   applyProfileToState(data) {
     if (!data) return null;
@@ -56,23 +74,81 @@ export const authService = {
     const sb = getSupabaseClient();
     if (!sb) return null;
 
+    // 1. Inspeccionar si venim d'un enllaç d'invitació ('invite') o restabliment ('recovery')
+    let tokenHashFromUrl = null;
+    let otpTypeFromUrl = null;
+    if (typeof window !== 'undefined') {
+      const searchParams = new URLSearchParams(window.location.search);
+      const hashRaw = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : window.location.hash;
+      const hashParams = new URLSearchParams(hashRaw);
+
+      const errCode = hashParams.get('error_code') || searchParams.get('error_code');
+      const errDesc = hashParams.get('error_description') || searchParams.get('error_description');
+      if (errCode || errDesc) {
+        this.authCallbackError =
+          errCode === 'otp_expired'
+            ? "Aquest enllaç de benvinguda ha caducat o ja s'ha utilitzat. Demana a Coordinació un nou enllaç o fes servir «Has oblidat la contrasenya?»."
+            : decodeURIComponent(String(errDesc || errCode || 'Enllaç d’autenticació invàlid.')).replace(/\+/g, ' ');
+        cleanAuthCallbackUrl();
+      }
+
+      const cbType = (hashParams.get('type') || searchParams.get('type') || '').toLowerCase();
+      if (cbType === 'invite' || cbType === 'recovery') {
+        this.pendingPasswordSetupType = cbType;
+      }
+      tokenHashFromUrl = searchParams.get('token_hash');
+      otpTypeFromUrl = cbType;
+    }
+
     try {
-      const { data } = await sb.auth.getSession();
-      if (data?.session?.user) {
-        this.user = data.session.user;
-        await this.loadProfile();
+      if (tokenHashFromUrl && (otpTypeFromUrl === 'invite' || otpTypeFromUrl === 'recovery')) {
+        const { data: otpData, error: otpErr } = await sb.auth.verifyOtp({
+          token_hash: tokenHashFromUrl,
+          type: otpTypeFromUrl
+        });
+        if (otpErr) {
+          this.pendingPasswordSetupType = null;
+          this.authCallbackError =
+            "Aquest enllaç de benvinguda ha caducat o ja s'ha utilitzat. Demana a Coordinació un nou enllaç.";
+        } else if (otpData?.session?.user) {
+          this.user = otpData.session.user;
+          await this.loadProfile();
+        }
+        cleanAuthCallbackUrl();
+      } else {
+        const { data } = await sb.auth.getSession();
+        if (data?.session?.user) {
+          this.user = data.session.user;
+          await this.loadProfile();
+          if (this.pendingPasswordSetupType) {
+            cleanAuthCallbackUrl();
+          }
+        }
       }
     } catch (err) {
       console.warn('[Auth] Error recuperant sessió local:', err?.message || err);
     }
 
     sb.auth.onAuthStateChange(async (event, session) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        this.pendingPasswordSetupType = 'recovery';
+      }
       this.user = session?.user || null;
       this.profile = null;
       if (this.user) {
         await this.loadProfile();
-        notifyState(event === 'SIGNED_IN' ? 'auth_signed_in' : 'auth_changed');
+        if (this.pendingPasswordSetupType) {
+          cleanAuthCallbackUrl();
+        }
+        notifyState(
+          this.pendingPasswordSetupType
+            ? 'password_setup_required'
+            : event === 'SIGNED_IN'
+              ? 'auth_signed_in'
+              : 'auth_changed'
+        );
       } else {
+        this.pendingPasswordSetupType = null;
         state.demoMode = false;
         state.incidents = [];
         state.sightings = [];
@@ -182,6 +258,7 @@ export const authService = {
     }
     this.user = null;
     this.profile = null;
+    this.pendingPasswordSetupType = null;
     state.demoMode = false;
     state.incidents = [];
     state.sightings = [];
@@ -190,6 +267,51 @@ export const authService = {
     await offlineStorage.clearOperationalData();
     state.offlineQueueCount = 0;
     notifyState('auth_signed_out');
+  },
+
+  needsPasswordSetup() {
+    return Boolean(this.user && this.pendingPasswordSetupType);
+  },
+
+  async completePasswordSetup(newPassword) {
+    const sb = getSupabaseClient();
+    if (!sb || !this.user) {
+      throw new Error('No hi ha cap sessió d’activació oberta. Torna a obrir l’enllaç del correu.');
+    }
+    const cleanPass = String(newPassword || '').trim();
+    if (cleanPass.length < 8) {
+      throw new Error('La contrasenya ha de tenir com a mínim 8 caràcters.');
+    }
+    const { error } = await sb.auth.updateUser({ password: cleanPass });
+    if (error) throw error;
+
+    this.pendingPasswordSetupType = null;
+    cleanAuthCallbackUrl();
+    const profile = await this.loadProfile();
+    if (!profile || !profile.is_active) {
+      await sb.auth.signOut();
+      this.user = null;
+      this.profile = null;
+      throw new Error('Contrasenya desada, però aquest compte està desactivat a public.profiles.');
+    }
+    notifyState('auth_signed_in');
+    return profile;
+  },
+
+  async requestPasswordReset(email) {
+    const sb = getSupabaseClient();
+    if (!sb) throw new Error('Supabase no està configurat.');
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      throw new Error('Introdueix una adreça de correu electrònic vàlida.');
+    }
+    const redirectTo = getAppRedirectUrl();
+    const { error } = await sb.auth.resetPasswordForEmail(
+      cleanEmail,
+      redirectTo ? { redirectTo } : undefined
+    );
+    if (error) throw error;
+    return true;
   },
 
   isAuthenticatedStaff() {

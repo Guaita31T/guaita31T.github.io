@@ -3,7 +3,7 @@
  * pensada per a màxima llegibilitat a exteriors i sense marge de dubte per a l'usuari.
  * @project Guaita31T
  * @module ui/confirm-overlay
- * @version 3.4.0
+ * @version 3.4.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).

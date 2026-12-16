@@ -1,0 +1,130 @@
+<!--
+  Guaita31T — Plantilla HTML de Correu de Benvinguda i Activació de Compte (Via 1 · SMTP Supabase)
+  Com instal·lar-la a Supabase:
+    1. Obre el teu projecte a Supabase -> Authentication -> Email Templates -> Invite user.
+    2. Assumpte recomanat:
+       Alta operativa a Guaita31T ({{ .Data.callsign }}) — Crea la teva contrasenya
+    3. Enganxa tot aquest codi HTML al cos de la plantilla i prem Save.
+  @project Guaita31T
+  @version 3.4.1
+  @author Lluís Calsina Pipó - Guaita31T
+  @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
+  @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
+-->
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Benvinguda a Guaita31T</title>
+</head>
+<body style="margin:0;padding:0;background-color:#F1F5F9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0F172A;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F1F5F9;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background-color:#FFFFFF;border-radius:14px;overflow:hidden;border:1px solid #CBD5E1;box-shadow:0 6px 24px rgba(15,23,42,0.08);">
+          <!-- Capçalera institucional -->
+          <tr>
+            <td style="background-color:#1B4332;padding:20px 24px;border-bottom:4px solid #C8102E;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td style="width:46px;vertical-align:middle;">
+                    <div style="background-color:#FFFFFF;color:#C8102E;font-weight:900;font-size:15px;letter-spacing:0.04em;padding:7px 9px;border-radius:8px;text-align:center;display:inline-block;">
+                      31T
+                    </div>
+                  </td>
+                  <td style="padding-left:12px;vertical-align:middle;">
+                    <div style="color:#FFFFFF;font-size:20px;font-weight:800;line-height:1.15;">Guaita31T</div>
+                    <div style="color:#D1FAE5;font-size:12px;font-weight:600;margin-top:2px;">
+                      Triangulació Col·laborativa de Columnes de Fum · ETRS89 UTM 31T
+                    </div>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Cos principal -->
+          <tr>
+            <td style="padding:24px;">
+              <h1 style="margin:0 0 10px 0;font-size:20px;line-height:1.3;color:#0F172A;">
+                Benvingut/da a l'equip operatiu de Guaita31T
+              </h1>
+              <p style="margin:0 0 16px 0;font-size:14px;line-height:1.55;color:#334155;">
+                S'ha donat d'alta el teu compte individual per a la campanya de prevenció d'incendis forestals. Per seguretat (esquema ENS), no enviem contrasenyes en text pla per correu: prem el botó següent per <strong>definir la teva contrasenya personal</strong> i activar l'accés.
+              </p>
+
+              <!-- Fitxa de credencials assignades -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F8FAFC;border:1px solid #CBD5E1;border-left:4px solid #1B4332;border-radius:10px;margin-bottom:20px;">
+                <tr>
+                  <td style="padding:14px 16px;font-size:13px;line-height:1.6;color:#0F172A;">
+                    <div><strong>Usuari (correu):</strong> {{ .Email }}</div>
+                    <div><strong>Indicatiu oficial assignat:</strong> <span style="font-family:monospace;font-weight:800;color:#1B4332;">{{ .Data.callsign }}</span></div>
+                    <div><strong>Perfil operatiu:</strong> {{ .Data.role_label }}</div>
+                    <div><strong>Sector territorial:</strong> {{ .Data.sector_name }}</div>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Botó CTA d'un sol ús -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:22px;">
+                <tr>
+                  <td align="center">
+                    <a href="{{ .ConfirmationURL }}" style="display:inline-block;background-color:#C8102E;color:#FFFFFF;text-decoration:none;font-weight:800;font-size:15px;padding:13px 26px;border-radius:10px;">
+                      Crear la meva contrasenya i accedir
+                    </a>
+                  </td>
+                </tr>
+                <tr>
+                  <td align="center" style="padding-top:8px;font-size:11px;color:#64748B;">
+                    Enllaç personal d'un sol ús. Si el botó no s'obre, copia aquesta adreça al navegador:<br />
+                    <span style="word-break:break-all;color:#475569;">{{ .ConfirmationURL }}</span>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Guia ràpida d'utilització -->
+              <div style="border-top:1px solid #E2E8F0;padding-top:16px;margin-top:6px;">
+                <h2 style="margin:0 0 10px 0;font-size:15px;color:#1B4332;">
+                  Guia ràpida d'utilització sobre el terreny (4 passos)
+                </h2>
+                <ol style="margin:0;padding-left:20px;font-size:13px;line-height:1.55;color:#334155;">
+                  <li style="margin-bottom:6px;">
+                    <strong>Defineix la teva clau (mín. 8 caràcters):</strong> Obre l'enllaç superior des del teu mòbil o ordinador de treball i desa la contrasenya.
+                  </li>
+                  <li style="margin-bottom:6px;">
+                    <strong>Instal·la l'app al mòbil (PWA 100% offline):</strong> Un cop dins Guaita31T, prem <em>«Instal·lar App»</em> (o al menú del navegador <em>«Afegeix a la pantalla d'inici»</em>) perquè funcioni fins i tot sense cobertura forestal.
+                  </li>
+                  <li style="margin-bottom:6px;">
+                    <strong>Captura de visuals amb càmera HUD:</strong> Comprova que el GPS estigui en verd, apunta la retícula cap a la base de la columna de fum lluny de parts metàl·liques del vehicle, descriu el fum (color, evolució, forma) i envia.
+                  </li>
+                  <li>
+                    <strong>Sense cobertura mòbil:</strong> Si no hi ha dades en el moment de l'albirament, la visual es desa a la cua local xifrada i es sincronitza automàticament amb Sala de Control en recuperar senyal.
+                  </li>
+                </ol>
+              </div>
+
+              <!-- Recordatori 112 -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#FEF2F2;border:1px solid #FECACA;border-radius:8px;margin-top:18px;">
+                <tr>
+                  <td style="padding:10px 14px;font-size:12px;line-height:1.45;color:#991B1B;">
+                    <strong>Recordatori operatiu:</strong> Guaita31T és una eina de suport a la vigilància i geolocalització preventiva. Davant qualsevol situació de perill imminent o emergència declarada, segueix sempre el protocol d'avís al <strong>112</strong> i la cadena de comandament.
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Peu legal RPI -->
+          <tr>
+            <td style="background-color:#F8FAFC;padding:14px 24px;border-top:1px solid #E2E8F0;font-size:11px;line-height:1.45;color:#64748B;text-align:center;">
+              © 2026 Lluís Calsina Pipó — Guaita31T. Tots els drets reservats.<br />
+              Programari propietari — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

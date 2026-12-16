@@ -7,7 +7,7 @@
  * - Control de personal / agents sense SQL (public.profiles)
  * @project Guaita31T
  * @module ui/coord-modals
- * @version 3.4.0
+ * @version 3.4.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -1023,17 +1023,21 @@ export async function openStaffManagerModal() {
         </p>
 
         <form id="sm-create-form" class="sub-card" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
-          <div style="font-size:0.8rem;font-weight:800;color:var(--forest-green);">
-            + Alta de nou usuari operatiu
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:0.8rem;font-weight:800;color:var(--forest-green);">+ Alta de nou usuari operatiu</span>
+            <label class="overlay-chip" style="font-size:0.74rem;" title="Envia un correu de benvinguda amb guia d'ús i enllaç d'un sol ús perquè l'usuari defineixi la seva pròpia contrasenya (recomanat ENS)">
+              <input id="sm-send-invite" type="checkbox" checked />
+              Enviar correu de benvinguda (crear clau via enllaç · ENS)
+            </label>
           </div>
           <div class="form-grid-3">
             <label class="field-lbl">Correu electrònic
               <input id="sm-new-email" type="email" required placeholder="agent12@diba.cat" />
             </label>
-            <label class="field-lbl">Contrasenya inicial (mín. 8)
+            <label class="field-lbl" id="sm-pass-wrap">Contrasenya (opcional si s'envia correu)
               <div style="display:flex;gap:4px;">
-                <input id="sm-new-pass" type="text" minlength="8" required placeholder="Contrasenya temporal" style="flex:1;" />
-                <button id="sm-gen-pass" type="button" class="btn btn-secondary btn-sm" title="Generar contrasenya segura aleatòria">Gen.</button>
+                <input id="sm-new-pass" type="text" minlength="8" disabled placeholder="Es definirà via enllaç segur al correu" style="flex:1;" />
+                <button id="sm-gen-pass" type="button" class="btn btn-secondary btn-sm" disabled title="Generar contrasenya segura aleatòria">Gen.</button>
               </div>
             </label>
             <label class="field-lbl">Indicatiu oficial
@@ -1054,8 +1058,14 @@ export async function openStaffManagerModal() {
                 ${SECTORS_CATALOG.map((s) => `<option value="${escapeAttr(s.id)}">${escapeHtml(s.name)}</option>`).join('')}
               </select>
             </label>
-            <button id="sm-create-submit" type="submit" class="btn btn-forest btn-sm" style="height:36px;">+ Crear compte</button>
+            <button id="sm-create-submit" type="submit" class="btn btn-forest btn-sm" style="height:36px;">+ Convidar i crear compte</button>
           </div>
+          <details style="font-size:0.73rem;color:var(--text-muted);">
+            <summary style="cursor:pointer;font-weight:700;">Configuració SMTP a Supabase (Via 1 · Opció A)</summary>
+            <div style="margin-top:4px;line-height:1.45;">
+              Perquè els correus arribin a qualsevol adreça externa, configura el servidor SMTP a <strong>Supabase → Authentication → SMTP Settings</strong> (ex. Brevo, Gmail App Password o <code>smtp.diba.cat</code>) i enganxa la plantilla HTML <code>supabase/email_template_benvinguda_rpi.html</code> a <strong>Authentication → Email Templates → Invite user</strong>.
+            </div>
+          </details>
         </form>
 
         <div class="sub-card" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
@@ -1075,7 +1085,7 @@ export async function openStaffManagerModal() {
           </div>
           <div style="font-size:0.73rem;color:var(--text-muted);line-height:1.4;">
             <strong>Plantilla CSV (columnes en català per a Excel):</strong> <code>Correu; Contrasenya; Indicatiu; Rol; Sector; Estat</code> ·
-            Rols: <em>Vigilant, Torre, Guarda de Parc, Coordinació</em> · Estat: <em>Actiu / Bloquejat</em> (deixa Contrasenya buida per actualitzar o bloquejar un usuari existent).
+            Si deixes <em>Contrasenya</em> buida en una alta nova, s'enviarà automàticament el correu de benvinguda amb enllaç d'activació.
           </div>
         </div>
 
@@ -1117,6 +1127,7 @@ export async function openStaffManagerModal() {
                     </div>
                     <div class="staff-row-actions">
                       <button type="button" class="btn btn-forest btn-sm sm-save" ${lockAdminRow ? 'disabled title="Només Coordinació Especial pot editar aquest compte"' : ''}>Guardar</button>
+                      <button type="button" class="btn btn-secondary btn-sm sm-send-link" ${lockAdminRow || !p.is_active ? 'disabled title="Envia enllaç segur per crear o restablir contrasenya"' : 'title="Envia per correu un enllaç segur per crear o restablir la contrasenya"'}>Enllaç clau</button>
                       <button type="button" class="btn btn-danger-outline btn-sm sm-delete" ${isSelf || lockAdminRow ? 'disabled title="Compte protegit"' : 'title="Eliminar definitivament aquest compte"'}>Eliminar</button>
                     </div>
                   </div>`;
@@ -1130,8 +1141,32 @@ export async function openStaffManagerModal() {
 
     document.getElementById('sm-close').onclick = () => modal.classList.add('hidden');
 
-    document.getElementById('sm-gen-pass').onclick = () => {
-      document.getElementById('sm-new-pass').value = generateStrongTempPassword();
+    const chkInvite = document.getElementById('sm-send-invite');
+    const inpPass = document.getElementById('sm-new-pass');
+    const btnGenPass = document.getElementById('sm-gen-pass');
+    const submitCreateBtn = document.getElementById('sm-create-submit');
+
+    const syncInviteModeUi = () => {
+      const inviteMode = Boolean(chkInvite?.checked);
+      inpPass.disabled = inviteMode;
+      inpPass.required = !inviteMode;
+      btnGenPass.disabled = inviteMode;
+      if (inviteMode) {
+        inpPass.value = '';
+        inpPass.placeholder = 'Es definirà via enllaç segur al correu';
+        submitCreateBtn.textContent = '+ Convidar i crear compte';
+      } else {
+        inpPass.placeholder = 'Contrasenya manual (mín. 8)';
+        submitCreateBtn.textContent = '+ Crear compte';
+      }
+    };
+    if (chkInvite) {
+      chkInvite.onchange = syncInviteModeUi;
+      syncInviteModeUi();
+    }
+
+    btnGenPass.onclick = () => {
+      inpPass.value = generateStrongTempPassword();
     };
 
     document.getElementById('sm-filter-sector').onchange = (e) => {
@@ -1141,28 +1176,40 @@ export async function openStaffManagerModal() {
 
     document.getElementById('sm-create-form').onsubmit = async (e) => {
       e.preventDefault();
-      const submitBtn = document.getElementById('sm-create-submit');
+      const sendInvite = Boolean(chkInvite?.checked);
       const email = document.getElementById('sm-new-email').value.trim().toLowerCase();
-      const password = document.getElementById('sm-new-pass').value.trim();
+      const password = inpPass.value.trim();
       const callsign = document.getElementById('sm-new-callsign').value.trim().toUpperCase();
       const role = document.getElementById('sm-new-role').value;
       const sector_id = document.getElementById('sm-new-sector').value;
 
-      if (password.length < 8) {
-        showToast('La contrasenya ha de tenir com a mínim 8 caràcters.');
+      if (!sendInvite && password.length < 8) {
+        showToast('La contrasenya manual ha de tenir com a mínim 8 caràcters.');
         return;
       }
 
-      submitBtn.disabled = true;
-      submitBtn.textContent = 'Creant...';
+      submitCreateBtn.disabled = true;
+      submitCreateBtn.textContent = sendInvite ? 'Enviant invitació...' : 'Creant...';
       try {
-        await syncService.createStaffUser({ email, password, callsign, role, sector_id, is_active: true });
+        await syncService.createStaffUser({
+          email,
+          password: sendInvite ? '' : password,
+          callsign,
+          role,
+          sector_id,
+          is_active: true,
+          send_invite: sendInvite
+        });
         profiles = [...state.profiles];
-        showToast(`Compte ${callsign} (${email}) creat i activat.`);
+        showToast(
+          sendInvite
+            ? `Correu de benvinguda enviat a ${email} (${callsign}). L'usuari ja pot crear la seva contrasenya.`
+            : `Compte ${callsign} (${email}) creat i activat.`
+        );
         renderStaff();
       } catch (err) {
-        submitBtn.disabled = false;
-        submitBtn.textContent = '+ Crear compte';
+        submitCreateBtn.disabled = false;
+        syncInviteModeUi();
         showToast(`Error creant usuari: ${err.message}`);
       }
     };
@@ -1237,6 +1284,28 @@ export async function openStaffManagerModal() {
           showToast(`Error desant perfil: ${err.message}`);
         }
       };
+
+      const linkBtn = row.querySelector('.sm-send-link');
+      if (linkBtn && !linkBtn.disabled) {
+        linkBtn.onclick = async () => {
+          const callsign = row.querySelector('.sm-callsign').value.trim().toUpperCase() || 'aquest usuari';
+          linkBtn.disabled = true;
+          linkBtn.textContent = 'Enviant...';
+          try {
+            const res = await syncService.sendStaffPasswordLink(id);
+            showToast(
+              res?.mode === 'invite'
+                ? `Correu de benvinguda reenviat a ${res.email || callsign}.`
+                : `Enllaç per restablir contrasenya enviat a ${res?.email || callsign}.`
+            );
+          } catch (err) {
+            showToast(`Error enviant enllaç: ${err.message}`);
+          } finally {
+            linkBtn.disabled = false;
+            linkBtn.textContent = 'Enllaç clau';
+          }
+        };
+      }
 
       if (delBtn && !delBtn.disabled) {
         delBtn.onclick = async () => {

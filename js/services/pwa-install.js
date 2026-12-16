@@ -3,7 +3,7 @@
  * i diàleg institucional "Quant a Guaita31T" amb avís d'autoria, versió i estat del sistema.
  * @project Guaita31T
  * @module services/pwa-install
- * @version 3.4.0
+ * @version 3.4.1
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).

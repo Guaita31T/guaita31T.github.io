@@ -2,7 +2,7 @@
 -- Guaita31T — Índexs temporals per a sincronització paginada i estadístiques de campanya
 -- Script incremental, opcional i 100% re-executable a Supabase -> SQL Editor.
 -- @project Guaita31T
--- @version 3.4.0
+-- @version 3.4.1
 -- @author Lluís Calsina Pipó - Guaita31T
 -- @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
 -- @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
