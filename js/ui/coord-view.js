@@ -431,10 +431,14 @@ Quedaran arxivades per auditoria i desapareixeran d'aquesta llista.`
     btn.onclick = () => mapEngine.setBaseLayer(btn.dataset.layer);
   });
 
+  const mapToolbar = container.querySelector('.map-toolbar');
   const btn3d = document.getElementById('btn-toggle-3d');
   const btnRadar = document.getElementById('btn-toggle-radar');
 
   mapEngine.onViewModeChange = ({ radarMode, mode3d }) => {
+    if (mapToolbar) {
+      mapToolbar.classList.toggle('hidden', Boolean(mode3d));
+    }
     if (btn3d) {
       btn3d.textContent = mode3d ? 'Vista 2D' : 'Vista 3D';
       btn3d.classList.toggle('btn-primary', mode3d);

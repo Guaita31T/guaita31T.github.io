@@ -668,21 +668,23 @@ class Terrain3dEngine {
   setBaseLayer(key) {
     if (!TERRAIN_3D_BASE_LAYERS[key]) return;
     this.baseLayerKey = key;
-    if (!this.map || !this.ready) return;
-    for (const k of Object.keys(TERRAIN_3D_BASE_LAYERS)) {
-      const layerId = `layer_base_${k}`;
-      if (this.map.getLayer(layerId)) {
-        this.map.setLayoutProperty(layerId, 'visibility', k === key ? 'visible' : 'none');
+    if (this.map && this.ready) {
+      for (const k of Object.keys(TERRAIN_3D_BASE_LAYERS)) {
+        const layerId = `layer_base_${k}`;
+        if (this.map.getLayer(layerId)) {
+          this.map.setLayoutProperty(layerId, 'visibility', k === key ? 'visible' : 'none');
+        }
       }
     }
+    this.renderHudControls();
   }
 
   setTowersVisible(enabled) {
     this.towersVisible = Boolean(enabled);
-    if (!this.map || !this.ready) return;
-    if (this.map.getLayer('layer_towers_circle')) {
+    if (this.map && this.ready && this.map.getLayer('layer_towers_circle')) {
       this.map.setLayoutProperty('layer_towers_circle', 'visibility', this.towersVisible ? 'visible' : 'none');
     }
+    this.renderHudControls();
   }
 
   setExaggeration(value) {
@@ -860,11 +862,27 @@ class Terrain3dEngine {
     if (!hud) return;
 
     const observers = this.lastGeo?.observers || [];
+    const callsignCounts = new Map();
+    for (const o of observers) {
+      callsignCounts.set(o.callsign, (callsignCounts.get(o.callsign) || 0) + 1);
+    }
     const obsButtons = observers
       .slice(0, 5)
+      .map((o) => {
+        const dup = (callsignCounts.get(o.callsign) || 0) > 1;
+        const azTag = dup && Number.isFinite(o.azimuthGridDeg) ? ` (${Math.round(o.azimuthGridDeg)}°)` : '';
+        return `<button type="button" class="map3d-chip" data-m3d-obs="${escapeAttr(o.id)}" title="Mirar el terreny des de ${escapeAttr(o.callsign)}${escapeAttr(azTag)} cap al focus">Des de ${escapeHtml(o.callsign)}${escapeHtml(azTag)}</button>`;
+      })
+      .join('');
+
+    const layerChips = [
+      { key: 'icgc_orto', short: 'Orto' },
+      { key: 'icgc_topo', short: 'Topo' },
+      { key: 'osm', short: 'OSM' }
+    ]
       .map(
-        (o) =>
-          `<button type="button" class="map3d-chip" data-m3d-obs="${escapeAttr(o.id)}" title="Mirar el terreny des de ${escapeAttr(o.callsign)} cap al focus">Des de ${escapeHtml(o.callsign)}</button>`
+        (l) =>
+          `<button type="button" class="map3d-mini ${this.baseLayerKey === l.key ? 'active' : ''}" data-m3d-layer="${l.key}">${l.short}</button>`
       )
       .join('');
 
@@ -883,6 +901,11 @@ class Terrain3dEngine {
             )
             .join('')}
         </div>
+        <div class="map3d-exag-group" title="Capa cartogràfica base en 3D">
+          <span>Capa</span>
+          ${layerChips}
+        </div>
+        <button type="button" class="map3d-chip ${this.towersVisible ? 'is-on' : ''}" id="m3d-towers" title="Mostrar o amagar les torres de guaita">Torres</button>
         <button type="button" class="map3d-chip map3d-exit" id="m3d-exit-2d">Sortir a 2D</button>
       </div>
       ${obsButtons ? `<div class="map3d-hud-row"><span class="map3d-sub-lbl">Perspectiva des d'observador:</span>${obsButtons}</div>` : ''}
@@ -902,6 +925,19 @@ class Terrain3dEngine {
       };
     }
 
+    const towersBtn = document.getElementById('m3d-towers');
+    if (towersBtn) {
+      towersBtn.onclick = () => {
+        const chk = document.querySelector('#view-coord [data-overlay="towers"]');
+        if (chk) {
+          chk.checked = !this.towersVisible;
+          chk.dispatchEvent(new Event('change'));
+        } else {
+          this.setTowersVisible(!this.towersVisible);
+        }
+      };
+    }
+
     const exitBtn = document.getElementById('m3d-exit-2d');
     if (exitBtn) {
       exitBtn.onclick = () => {
@@ -912,6 +948,10 @@ class Terrain3dEngine {
 
     hud.querySelectorAll('[data-m3d-exag]').forEach((btn) => {
       btn.onclick = () => this.setExaggeration(Number(btn.dataset.m3dExag));
+    });
+
+    hud.querySelectorAll('[data-m3d-layer]').forEach((btn) => {
+      btn.onclick = () => this.setBaseLayer(btn.dataset.m3dLayer);
     });
 
     hud.querySelectorAll('[data-m3d-obs]').forEach((btn) => {
