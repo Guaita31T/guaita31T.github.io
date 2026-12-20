@@ -277,19 +277,6 @@ class SimulatorAdapter {
     return out;
   }
 
-  async listStaffEmails() {
-    try {
-      const res = await this.invokeStaffAdmin({ action: 'list_staff_emails' });
-      const map = res?.emailsById && typeof res.emailsById === 'object' ? res.emailsById : {};
-      for (const p of state.profiles) {
-        if (map[p.id]) p.email = map[p.id];
-      }
-      return map;
-    } catch {
-      return {};
-    }
-  }
-
   async bulkImportStaffUsers(rows = [], { sendInvites = true } = {}) {
     let created = 0;
     let updated = 0;
@@ -657,6 +644,11 @@ class SupabaseAdapter {
     this.realtimeChannel = null;
     this.profileCallsignCache = new Map();
     this.signedPhotoCache = new Map(); // path -> { url, expiresAt }
+    this.sessionGuardTimer = null;
+    this._lastSessionCheckMs = 0;
+    this._checkingSession = false;
+    this._boundVisGuard = null;
+    this._boundFocusGuard = null;
   }
 
   dbToUiIncident(row) {
@@ -946,10 +938,151 @@ class SupabaseAdapter {
     data = { ...data, is_admin: Boolean(data.is_admin) };
 
     const idx = state.profiles.findIndex((p) => p.id === data.id);
+    const prevProfile = idx >= 0 ? state.profiles[idx] : null;
     if (idx >= 0) state.profiles[idx] = data;
     this.profileCallsignCache.set(data.id, data.callsign);
     notifyState('profiles_updated');
+
+    // Si s'ha desactivat el compte o se li ha canviat el rol (ex. retirat Coordinació),
+    // notifiquem el tancament immediat de sessió a totes les pestanyes/dispositius oberts
+    const isOtherUser = data.id && data.id !== authService.user?.id;
+    const roleChanged = Boolean(prevProfile && prevProfile.role !== data.role);
+    if (isOtherUser && (!data.is_active || roleChanged)) {
+      const reason = !data.is_active
+        ? 'El teu compte ha estat desactivat per Coordinació. Sessió tancada.'
+        : prevProfile?.role === 'coord' && data.role !== 'coord'
+          ? 'S’han retirat els permisos de Coordinació del teu compte. Sessió tancada.'
+          : 'El rol operatiu del teu compte ha estat modificat per Coordinació. Torna a iniciar sessió.';
+      this.notifySessionRevoked([data.id], { reason });
+    }
     return data;
+  }
+
+  async notifySessionRevoked(userIds = [], { allNonCoord = false, reason = '' } = {}) {
+    if (!this.realtimeChannel) return;
+    try {
+      await this.realtimeChannel.send({
+        type: 'broadcast',
+        event: 'session_revoked',
+        payload: {
+          user_ids: Array.isArray(userIds) ? userIds.filter(Boolean) : [],
+          all_non_coord: Boolean(allNonCoord),
+          reason: String(reason || '').trim(),
+          sent_at: Date.now()
+        }
+      });
+    } catch {
+      // Silenciós: el guard periòdic del client igualment ho detectarà
+    }
+  }
+
+  async verifyActiveSessionAccess(forcedReason = null, { forceNow = false } = {}) {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
+    if (state.demoMode || !authService.user || !authService.profile) return true;
+    const now = Date.now();
+    if (!forceNow && now - this._lastSessionCheckMs < 4000) return true;
+    if (this._checkingSession) return true;
+
+    this._checkingSession = true;
+    this._lastSessionCheckMs = now;
+    try {
+      const sb = getSupabaseClient();
+      if (!sb) return true;
+      const uid = authService.user.id;
+      const prevProfile = authService.profile;
+
+      let { data, error } = await sb
+        .from('profiles')
+        .select('id, callsign, role, sector_id, default_tower_id, is_active, is_admin')
+        .eq('id', uid)
+        .maybeSingle();
+
+      if (error && /is_admin/i.test(error.message || '')) {
+        const fb = await sb
+          .from('profiles')
+          .select('id, callsign, role, sector_id, default_tower_id, is_active')
+          .eq('id', uid)
+          .maybeSingle();
+        data = fb.data ? { ...fb.data, is_admin: false } : null;
+        error = fb.error;
+      }
+
+      if (error) {
+        return true;
+      }
+
+      const mustLogout =
+        !data ||
+        data.is_active === false ||
+        data.role !== prevProfile.role;
+
+      if (mustLogout) {
+        const msg =
+          forcedReason ||
+          (!data
+            ? 'El teu compte operatiu ha estat eliminat per Coordinació. Sessió tancada.'
+            : data.is_active === false
+              ? 'El teu compte ha estat desactivat per Coordinació. Sessió tancada.'
+              : prevProfile.role === 'coord' && data.role !== 'coord'
+                ? 'S’han retirat els permisos de Coordinació del teu compte. Sessió tancada.'
+                : 'Els permisos del teu compte han canviat. Torna a iniciar sessió.');
+        this.disconnectRealtime();
+        await authService.forceRevokeSession(msg);
+        return false;
+      }
+
+      const normalized = { ...data, is_admin: Boolean(data.is_admin) };
+      if (
+        normalized.callsign !== prevProfile.callsign ||
+        normalized.sector_id !== prevProfile.sector_id ||
+        normalized.is_admin !== Boolean(prevProfile.is_admin)
+      ) {
+        authService.applyProfileToState(normalized);
+        await offlineStorage.saveMeta('cached_auth_profile', normalized).catch(() => {});
+        notifyState('auth_changed');
+      }
+      return true;
+    } catch {
+      return true;
+    } finally {
+      this._checkingSession = false;
+    }
+  }
+
+  startSessionGuard() {
+    this.stopSessionGuard();
+    if (typeof window === 'undefined') return;
+    this.sessionGuardTimer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      this.verifyActiveSessionAccess();
+    }, 15000);
+    this._boundVisGuard = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        this.verifyActiveSessionAccess();
+      }
+    };
+    this._boundFocusGuard = () => {
+      this.verifyActiveSessionAccess();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this._boundVisGuard);
+    }
+    window.addEventListener('focus', this._boundFocusGuard);
+  }
+
+  stopSessionGuard() {
+    if (this.sessionGuardTimer) {
+      clearInterval(this.sessionGuardTimer);
+      this.sessionGuardTimer = null;
+    }
+    if (this._boundVisGuard && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this._boundVisGuard);
+      this._boundVisGuard = null;
+    }
+    if (this._boundFocusGuard && typeof window !== 'undefined') {
+      window.removeEventListener('focus', this._boundFocusGuard);
+      this._boundFocusGuard = null;
+    }
   }
 
   async invokeStaffAdmin(body) {
@@ -1010,7 +1143,21 @@ class SupabaseAdapter {
     return res;
   }
 
+  async listStaffEmails() {
+    try {
+      const res = await this.invokeStaffAdmin({ action: 'list_staff_emails' });
+      const map = res?.emailsById && typeof res.emailsById === 'object' ? res.emailsById : {};
+      for (const p of state.profiles) {
+        if (map[p.id]) p.email = map[p.id];
+      }
+      return map;
+    } catch {
+      return {};
+    }
+  }
+
   async bulkImportStaffUsers(rows = [], { sendInvites = true } = {}) {
+    const prevById = new Map(state.profiles.map((p) => [p.id, p]));
     const res = await this.invokeStaffAdmin({
       action: 'bulk_import',
       users: rows,
@@ -1018,6 +1165,18 @@ class SupabaseAdapter {
       redirect_to: getAppRedirectUrl()
     });
     await this.loadProfiles();
+    const revokedIds = [];
+    for (const p of state.profiles) {
+      const prev = prevById.get(p.id);
+      if (prev && p.id !== authService.user?.id && (!p.is_active || prev.role !== p.role)) {
+        revokedIds.push(p.id);
+      }
+    }
+    if (revokedIds.length) {
+      this.notifySessionRevoked(revokedIds, {
+        reason: 'Els permisos del teu compte han estat actualitzats per Coordinació. Sessió tancada.'
+      });
+    }
     return res;
   }
 
@@ -1030,12 +1189,20 @@ class SupabaseAdapter {
   }
 
   async bulkDeactivateStaff({ sectorId = 'ALL', roles = ['pvi', 'tower', 'park_ranger'] } = {}) {
+    const roleSet = new Set(roles.filter((r) => r !== 'coord'));
+    const targetIds = state.profiles
+      .filter((p) => p.is_active && roleSet.has(p.role) && (sectorId === 'ALL' || p.sector_id === sectorId))
+      .map((p) => p.id);
     const res = await this.invokeStaffAdmin({
       action: 'bulk_deactivate',
       sector_id: sectorId,
       roles
     });
     await this.loadProfiles();
+    this.notifySessionRevoked(targetIds, {
+      allNonCoord: sectorId === 'ALL',
+      reason: 'El teu compte ha estat desactivat en la baixa massiva de torn. Sessió tancada.'
+    });
     return res;
   }
 
@@ -1048,6 +1215,9 @@ class SupabaseAdapter {
     await offlineStorage.deleteProfile(userId).catch(() => {});
     this.profileCallsignCache.delete(userId);
     notifyState('profiles_updated');
+    this.notifySessionRevoked([userId], {
+      reason: 'El teu compte operatiu ha estat eliminat per Coordinació. Sessió tancada.'
+    });
     return res;
   }
 
@@ -1223,6 +1393,8 @@ class SupabaseAdapter {
   async pullRemoteSnapshot(rangeOverride = null) {
     const sb = getSupabaseClient();
     if (!sb || !authService.isAuthenticatedStaff()) return;
+    const stillValid = await this.verifyActiveSessionAccess(null, { forceNow: true });
+    if (!stillValid) return;
 
     const win = rangeOverride
       ? resolveDateRangeWindow(rangeOverride.preset, rangeOverride)
@@ -1418,10 +1590,36 @@ class SupabaseAdapter {
         await offlineStorage.saveMeta('app_settings', state.appSettings).catch(() => {});
         notifyState('app_settings_updated');
       })
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'profiles',
+          filter: `id=eq.${authService.user?.id || ''}`
+        },
+        async () => {
+          await this.verifyActiveSessionAccess(null, { forceNow: true });
+        }
+      )
+      .on('broadcast', { event: 'session_revoked' }, async ({ payload }) => {
+        const myId = authService.user?.id;
+        if (!myId || !payload) return;
+        const ids = Array.isArray(payload.user_ids) ? payload.user_ids : [];
+        const targeted =
+          ids.includes(myId) ||
+          (Boolean(payload.all_non_coord) && !authService.isCoordinator());
+        if (targeted) {
+          await this.verifyActiveSessionAccess(payload.reason || null, { forceNow: true });
+        }
+      })
       .subscribe();
+
+    this.startSessionGuard();
   }
 
   disconnectRealtime() {
+    this.stopSessionGuard();
     const sb = getSupabaseClient();
     if (sb && this.realtimeChannel) {
       sb.removeChannel(this.realtimeChannel);

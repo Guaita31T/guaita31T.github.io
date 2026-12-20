@@ -38,6 +38,52 @@ export function getOrCreateCitizenDeviceHash() {
   return hash;
 }
 
+export const PASSWORD_POLICY_HINT =
+  'Mínim 8 caràcters: ha d’incloure majúscules (A-Z), minúscules (a-z), números (0-9) i signes (!@#$%…).';
+
+export function validatePasswordStrength(rawPassword) {
+  const pwd = String(rawPassword || '').trim();
+  const checks = {
+    minLength: pwd.length >= 8,
+    upper: /[A-Z]/.test(pwd),
+    lower: /[a-z]/.test(pwd),
+    digit: /[0-9]/.test(pwd),
+    symbol: /[^A-Za-z0-9\s]/.test(pwd)
+  };
+  const valid = checks.minLength && checks.upper && checks.lower && checks.digit && checks.symbol;
+  const missing = [];
+  if (!checks.minLength) missing.push('mínim 8 caràcters');
+  if (!checks.upper) missing.push('majúscules (A-Z)');
+  if (!checks.lower) missing.push('minúscules (a-z)');
+  if (!checks.digit) missing.push('números (0-9)');
+  if (!checks.symbol) missing.push('signes (!@#$%…)');
+  return {
+    valid,
+    checks,
+    message: valid
+      ? ''
+      : `La contrasenya no compleix els requisits: falta ${missing.join(', ')}.`
+  };
+}
+
+export function formatAuthErrorMessage(err) {
+  const raw = String(err?.message || err || '').trim();
+  if (!raw) return 'Error d’autenticació.';
+  if (/password should contain at least one character of each|weak.?password/i.test(raw)) {
+    return 'Contrasenya massa feble. Ha de tenir mínim 8 caràcters i incloure majúscules (A-Z), minúscules (a-z), números (0-9) i signes (!@#$%…).';
+  }
+  if (/new password should be different from the old password/i.test(raw)) {
+    return 'La nova contrasenya ha de ser diferent de l’anterior.';
+  }
+  if (/invalid login credentials/i.test(raw)) {
+    return 'Correu o contrasenya incorrectes.';
+  }
+  if (/email rate limit exceeded/i.test(raw)) {
+    return 'Massa enviaments de correu seguits. Espera uns minuts i torna-ho a provar.';
+  }
+  return raw;
+}
+
 export function getAppRedirectUrl() {
   if (typeof window === 'undefined') return '';
   return `${window.location.origin}${window.location.pathname}`;
@@ -59,6 +105,7 @@ export const authService = {
   profile: null,
   pendingPasswordSetupType: null, // 'invite' | 'recovery' | null
   authCallbackError: null,
+  sessionRevokedNotice: null,
 
   applyProfileToState(data) {
     if (!data) return null;
@@ -220,7 +267,7 @@ export const authService = {
     if (!sb) throw new Error('Supabase no està configurat.');
 
     const { data, error } = await sb.auth.signInWithPassword({ email, password });
-    if (error) throw error;
+    if (error) throw new Error(formatAuthErrorMessage(error));
     this.user = data.user;
 
     const profile = await this.loadProfile();
@@ -262,11 +309,17 @@ export const authService = {
     state.demoMode = false;
     state.incidents = [];
     state.sightings = [];
+    state.profiles = [];
     state.selectedIncidentId = null;
     await offlineStorage.saveMeta('cached_auth_profile', null).catch(() => {});
     await offlineStorage.clearOperationalData();
     state.offlineQueueCount = 0;
     notifyState('auth_signed_out');
+  },
+
+  async forceRevokeSession(reason = 'La teva sessió s’ha tancat perquè Coordinació ha modificat o desactivat els teus permisos.') {
+    this.sessionRevokedNotice = reason;
+    await this.signOut();
   },
 
   needsPasswordSetup() {
@@ -279,11 +332,12 @@ export const authService = {
       throw new Error('No hi ha cap sessió d’activació oberta. Torna a obrir l’enllaç del correu.');
     }
     const cleanPass = String(newPassword || '').trim();
-    if (cleanPass.length < 8) {
-      throw new Error('La contrasenya ha de tenir com a mínim 8 caràcters.');
+    const strength = validatePasswordStrength(cleanPass);
+    if (!strength.valid) {
+      throw new Error(strength.message);
     }
     const { error } = await sb.auth.updateUser({ password: cleanPass });
-    if (error) throw error;
+    if (error) throw new Error(formatAuthErrorMessage(error));
 
     this.pendingPasswordSetupType = null;
     cleanAuthCallbackUrl();
@@ -310,7 +364,7 @@ export const authService = {
       cleanEmail,
       redirectTo ? { redirectTo } : undefined
     );
-    if (error) throw error;
+    if (error) throw new Error(formatAuthErrorMessage(error));
     return true;
   },
 

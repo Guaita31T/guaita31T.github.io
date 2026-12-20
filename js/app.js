@@ -243,6 +243,11 @@ async function bootstrap() {
   });
 
   subscribeState((_st, reason) => {
+    if (reason === 'auth_signed_out') {
+      document
+        .querySelectorAll('.modal-backdrop, #auth-modal, #dispatch-modal, #hud-modal')
+        .forEach((el) => el.classList.add('hidden'));
+    }
     if (
       reason === 'auth_signed_in' ||
       reason === 'auth_signed_out' ||
@@ -252,6 +257,11 @@ async function bootstrap() {
       state.role = authService.getDefaultView(syncService.mode);
     }
     renderActiveView();
+    if (reason === 'auth_signed_out' && authService.sessionRevokedNotice) {
+      const notice = authService.sessionRevokedNotice;
+      authService.sessionRevokedNotice = null;
+      showToast(notice);
+    }
     if (reason === 'password_setup_required' && authService.needsPasswordSetup()) {
       openSetPasswordModal();
     }

@@ -67,7 +67,7 @@ function validateUtm31TInput(utmX, utmY) {
   return 'Coordenades fora del domini vàlid ETRS89 UTM Fus 31T.';
 }
 import { syncService } from '../services/sync-service.js';
-import { authService } from '../services/auth-service.js';
+import { authService, validatePasswordStrength, formatAuthErrorMessage, PASSWORD_POLICY_HINT } from '../services/auth-service.js';
 import { mapEngine } from '../map/map-engine.js';
 import { showToast } from '../app.js';
 import { escapeHtml, escapeAttr, safeImageSrc } from '../utils/sanitize.js';
@@ -977,14 +977,31 @@ export function openStatsModal(sectorFilter = 'ALL', rangeOpts = null) {
  * 5. CONTROL DE PERSONAL / AGENTS SENSE SQL (public.profiles)
  * ========================================================================== */
 function generateStrongTempPassword() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%';
-  const arr = new Uint8Array(12);
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnpqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '!@#$%&*';
+  const all = upper + lower + digits + symbols;
+  const randBytes = new Uint8Array(16);
   if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-    crypto.getRandomValues(arr);
+    crypto.getRandomValues(randBytes);
   } else {
-    for (let i = 0; i < arr.length; i++) arr[i] = Math.floor(Math.random() * 256);
+    for (let i = 0; i < randBytes.length; i++) randBytes[i] = Math.floor(Math.random() * 256);
   }
-  return Array.from(arr, (b) => chars[b % chars.length]).join('');
+  const chars = [
+    upper[randBytes[0] % upper.length],
+    lower[randBytes[1] % lower.length],
+    digits[randBytes[2] % digits.length],
+    symbols[randBytes[3] % symbols.length]
+  ];
+  for (let i = 4; i < 12; i++) {
+    chars.push(all[randBytes[i] % all.length]);
+  }
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = randBytes[(i + 4) % randBytes.length] % (i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
 }
 
 export async function openStaffManagerModal() {
@@ -1044,6 +1061,7 @@ export async function openStaffManagerModal() {
                 <input id="sm-new-pass" type="text" minlength="8" disabled placeholder="Es definirà via enllaç segur al correu" style="flex:1;" />
                 <button id="sm-gen-pass" type="button" class="btn btn-secondary btn-sm" disabled title="Generar contrasenya segura aleatòria">Gen.</button>
               </div>
+              <span id="sm-pass-hint" class="hidden" style="font-size:0.7rem;font-weight:600;color:var(--forest-green);line-height:1.3;">${escapeHtml(PASSWORD_POLICY_HINT)}</span>
             </label>
             <label class="field-lbl">Indicatiu oficial
               <input id="sm-new-callsign" type="text" required placeholder="Ex. AG-MN-12" />
@@ -1151,17 +1169,19 @@ export async function openStaffManagerModal() {
     const btnGenPass = document.getElementById('sm-gen-pass');
     const submitCreateBtn = document.getElementById('sm-create-submit');
 
+    const passHintEl = document.getElementById('sm-pass-hint');
     const syncInviteModeUi = () => {
       const inviteMode = Boolean(chkInvite?.checked);
       inpPass.disabled = inviteMode;
       inpPass.required = !inviteMode;
       btnGenPass.disabled = inviteMode;
+      if (passHintEl) passHintEl.classList.toggle('hidden', inviteMode);
       if (inviteMode) {
         inpPass.value = '';
         inpPass.placeholder = 'Es definirà via enllaç segur al correu';
         submitCreateBtn.textContent = '+ Convidar i crear compte';
       } else {
-        inpPass.placeholder = 'Contrasenya manual (mín. 8)';
+        inpPass.placeholder = 'Mín. 8: Maj., min., núm. i signe';
         submitCreateBtn.textContent = '+ Crear compte';
       }
     };
@@ -1188,9 +1208,13 @@ export async function openStaffManagerModal() {
       const role = document.getElementById('sm-new-role').value;
       const sector_id = document.getElementById('sm-new-sector').value;
 
-      if (!sendInvite && password.length < 8) {
-        showToast('La contrasenya manual ha de tenir com a mínim 8 caràcters.');
-        return;
+      if (!sendInvite) {
+        const strength = validatePasswordStrength(password);
+        if (!strength.valid) {
+          showToast(strength.message);
+          inpPass.focus();
+          return;
+        }
       }
 
       submitCreateBtn.disabled = true;
@@ -1215,7 +1239,7 @@ export async function openStaffManagerModal() {
       } catch (err) {
         submitCreateBtn.disabled = false;
         syncInviteModeUi();
-        showToast(`Error creant usuari: ${err.message}`);
+        showToast(`Error creant usuari: ${formatAuthErrorMessage(err)}`);
       }
     };
 

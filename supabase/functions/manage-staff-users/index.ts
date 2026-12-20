@@ -97,10 +97,36 @@ function sanitizeRedirectUrl(raw: unknown): string | undefined {
 }
 
 function generateTempPassword(): string {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%';
-  const bytes = new Uint8Array(14);
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnpqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '!@#$%&*';
+  const alphabet = upper + lower + digits + symbols;
+  const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+  const chars = [
+    upper[bytes[0] % upper.length],
+    lower[bytes[1] % lower.length],
+    digits[bytes[2] % digits.length],
+    symbols[bytes[3] % symbols.length]
+  ];
+  for (let i = 4; i < 14; i++) {
+    chars.push(alphabet[bytes[i] % alphabet.length]);
+  }
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = bytes[(i + 2) % bytes.length] % (i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
+}
+
+function translateAuthError(rawMsg?: string): string {
+  const msg = String(rawMsg || '').trim();
+  if (!msg) return 'Error a Supabase Auth.';
+  if (/password should contain at least one character of each|weak.?password/i.test(msg)) {
+    return 'Contrasenya massa feble: cal mínim 8 caràcters amb majúscules (A-Z), minúscules (a-z), números (0-9) i signes (!@#$%…).';
+  }
+  return msg;
 }
 
 Deno.serve(async (req: Request) => {
@@ -269,7 +295,7 @@ Deno.serve(async (req: Request) => {
       });
 
       if (createErr || !createdAuth?.user) {
-        const msg = createErr?.message || 'No s’ha pogut crear l’usuari a Supabase Auth.';
+        const msg = translateAuthError(createErr?.message || 'No s’ha pogut crear l’usuari a Supabase Auth.');
         return jsonResponse({ error: 'AUTH_CREATE_FAILED', message: msg }, 400);
       }
       createdUserId = createdAuth.user.id;
@@ -435,7 +461,7 @@ Deno.serve(async (req: Request) => {
             user_metadata: { callsign, role, sector_id: sectorId }
           });
           if (cErr || !createdAuth?.user) {
-            const msg = cErr?.message || 'Error Auth';
+            const msg = translateAuthError(cErr?.message || 'Error Auth');
             errors.push({ row: rowNum, email, callsign, error: msg });
             results.push({ row: rowNum, email, callsign, status: 'error', detail: msg });
             continue;
@@ -545,7 +571,7 @@ Deno.serve(async (req: Request) => {
       password: newPassword
     });
     if (resetErr) {
-      return jsonResponse({ error: 'RESET_FAILED', message: resetErr.message }, 400);
+      return jsonResponse({ error: 'RESET_FAILED', message: translateAuthError(resetErr.message) }, 400);
     }
     return jsonResponse({ ok: true, user_id: targetUserId });
   }

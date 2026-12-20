@@ -9,7 +9,7 @@
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
-import { authService } from '../services/auth-service.js';
+import { authService, validatePasswordStrength, formatAuthErrorMessage } from '../services/auth-service.js';
 import { isCitizenPortalActive } from '../core/state.js';
 import { syncService } from '../services/sync-service.js';
 import { showToast } from '../app.js';
@@ -107,7 +107,7 @@ export function openAuthModal(portal = 'agent') {
           modal.classList.add('hidden');
           showToast(`Connectat: ${p.callsign} (${authService.getRoleDisplayName()}).`);
         } catch (err) {
-          showToast(err.message || "Error d'accés.");
+          showToast(formatAuthErrorMessage(err));
         }
       };
 
@@ -182,9 +182,17 @@ export function openSetPasswordModal() {
           : ''
       }
       <form id="set-pass-form" style="display:flex;flex-direction:column;gap:10px;">
-        <label class="field-lbl">Nova contrasenya (mínim 8 caràcters)
-          <input id="sp-pass-1" type="password" minlength="8" required autocomplete="new-password" placeholder="Escriu una contrasenya segura" autofocus />
+        <label class="field-lbl">Nova contrasenya
+          <input id="sp-pass-1" type="password" minlength="8" required autocomplete="new-password" placeholder="Ex. Guaita26!" autofocus />
         </label>
+        <div id="sp-pwd-rules" class="sub-card" style="padding:8px 10px;font-size:0.76rem;line-height:1.5;border-left:3px solid var(--forest-green);">
+          <div style="font-weight:800;margin-bottom:3px;color:var(--text);">Requisits obligatoris de la contrasenya:</div>
+          <div id="sp-rule-len" style="color:var(--text-muted);">○ Mínim 8 caràcters</div>
+          <div id="sp-rule-upper" style="color:var(--text-muted);">○ Lletres majúscules (A–Z)</div>
+          <div id="sp-rule-lower" style="color:var(--text-muted);">○ Lletres minúscules (a–z)</div>
+          <div id="sp-rule-digit" style="color:var(--text-muted);">○ Números (0–9)</div>
+          <div id="sp-rule-symbol" style="color:var(--text-muted);">○ Signes / símbols (!@#$%…)</div>
+        </div>
         <label class="field-lbl">Confirma la contrasenya
           <input id="sp-pass-2" type="password" minlength="8" required autocomplete="new-password" placeholder="Torna a escriure la contrasenya" />
         </label>
@@ -204,6 +212,27 @@ export function openSetPasswordModal() {
   const p1 = document.getElementById('sp-pass-1');
   const p2 = document.getElementById('sp-pass-2');
   const showChk = document.getElementById('sp-show-pass');
+  const ruleEls = {
+    minLength: { el: document.getElementById('sp-rule-len'), label: 'Mínim 8 caràcters' },
+    upper: { el: document.getElementById('sp-rule-upper'), label: 'Lletres majúscules (A–Z)' },
+    lower: { el: document.getElementById('sp-rule-lower'), label: 'Lletres minúscules (a–z)' },
+    digit: { el: document.getElementById('sp-rule-digit'), label: 'Números (0–9)' },
+    symbol: { el: document.getElementById('sp-rule-symbol'), label: 'Signes / símbols (!@#$%…)' }
+  };
+
+  const refreshRulesUi = () => {
+    const { checks } = validatePasswordStrength(p1.value);
+    for (const [key, item] of Object.entries(ruleEls)) {
+      if (!item.el) continue;
+      const ok = Boolean(checks[key]);
+      item.el.textContent = `${ok ? '✓' : '○'} ${item.label}`;
+      item.el.style.color = ok ? 'var(--forest-green)' : 'var(--text-muted)';
+      item.el.style.fontWeight = ok ? '700' : '400';
+    }
+  };
+  p1.addEventListener('input', refreshRulesUi);
+  refreshRulesUi();
+
   if (showChk) {
     showChk.onchange = () => {
       const t = showChk.checked ? 'text' : 'password';
@@ -216,8 +245,9 @@ export function openSetPasswordModal() {
     e.preventDefault();
     const pass1 = p1.value.trim();
     const pass2 = p2.value.trim();
-    if (pass1.length < 8) {
-      showToast('La contrasenya ha de tenir com a mínim 8 caràcters.');
+    const strength = validatePasswordStrength(pass1);
+    if (!strength.valid) {
+      showToast(strength.message);
       p1.focus();
       return;
     }
@@ -240,7 +270,7 @@ export function openSetPasswordModal() {
     } catch (err) {
       btn.disabled = false;
       btn.textContent = 'Desar contrasenya i entrar';
-      showToast(err.message || 'Error desant la contrasenya.');
+      showToast(formatAuthErrorMessage(err));
     }
   };
 }
