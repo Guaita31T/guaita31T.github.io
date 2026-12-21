@@ -78,6 +78,64 @@ let initialized = false;
 let lastRenderedIncidentId = null;
 let lastTabIncidentId = null;
 let lastDetailIncidentId = null;
+const syncedTerritoryKeys = new Set();
+
+function normalizeTerritoryName(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/^(?:el|la|els|les)\s+|^l['’]/i, '')
+    .trim();
+}
+
+function resolveTerritoryFromComarca(rawComarca) {
+  const trimmed = String(rawComarca || '').trim();
+  if (!trimmed) return null;
+  const normTarget = normalizeTerritoryName(trimmed);
+  for (const sec of SECTORS_CATALOG) {
+    for (const catComarca of sec.comarques) {
+      if (normalizeTerritoryName(catComarca) === normTarget) {
+        return { comarca: catComarca, sectorId: sec.id };
+      }
+    }
+  }
+  return { comarca: trimmed, sectorId: null };
+}
+
+function syncIncidentTerritoryFromGeocoder(inc, resolved) {
+  if (!inc || !resolved?.comarca) return;
+  const canEdit =
+    state.demoMode ||
+    syncService.mode === 'simulator' ||
+    authService.isCoordinator();
+  if (!canEdit) return;
+
+  const matched = resolveTerritoryFromComarca(resolved.comarca);
+  if (!matched || !matched.comarca) return;
+
+  const nextComarca = matched.comarca;
+  const nextSectorId = matched.sectorId || inc.sectorId;
+  if (nextComarca === inc.comarca && nextSectorId === inc.sectorId) return;
+
+  const syncKey = `${inc.id}|${nextSectorId}|${nextComarca}`;
+  if (syncedTerritoryKeys.has(syncKey)) return;
+  syncedTerritoryKeys.add(syncKey);
+
+  const currentInc = state.incidents.find((i) => i.id === inc.id);
+  if (!currentInc) return;
+  syncService
+    .applyIncidentLocal({
+      ...currentInc,
+      comarca: nextComarca,
+      sectorId: nextSectorId
+    })
+    .catch((err) => {
+      syncedTerritoryKeys.delete(syncKey);
+      console.warn('[CoordView] Error actualitzant comarca/sector:', err?.message || err);
+    });
+}
 
 function formatAuditEntry(entry) {
   const time = new Date(entry.created_at).toLocaleString('ca-ES', {
@@ -733,10 +791,20 @@ export function renderCoordView() {
       const title = prompt('Nom del nou incident:', defaultTitle);
       if (!title) return;
       try {
+        const matchedTower = getActiveTowers().find(
+          (t) => String(t.code || '').toUpperCase() === String(s.observer_callsign || '').toUpperCase()
+        );
+        const towerComarca = matchedTower?.comarca ? String(matchedTower.comarca).split('/')[0].trim() : '';
         const inc = await syncService.pushIncident({
           title,
-          sectorId: state.activeSectorFilter === 'ALL' ? 'METRO_NORD' : state.activeSectorFilter,
-          comarca: state.activeComarcaFilter === 'ALL' ? 'Vallès Occidental' : state.activeComarcaFilter
+          sectorId:
+            state.activeSectorFilter !== 'ALL'
+              ? state.activeSectorFilter
+              : matchedTower?.sectorId || 'METRO_NORD',
+          comarca:
+            state.activeComarcaFilter !== 'ALL'
+              ? state.activeComarcaFilter
+              : towerComarca || 'Vallès Occidental'
         });
         await syncService.applySightingLocal({ ...s, incident_id: inc.id });
         state.activeStatusScope = 'ACTIVE';
@@ -1004,10 +1072,18 @@ function renderDetailPanel(inc, sightings) {
     </div>
   `;
 
+  // Sincronització automàtica de comarca i sector amb el focus triangulat (PostGIS / ICGC)
+  if (tri.converged && muniInfo?.comarca) {
+    queueMicrotask(() => syncIncidentTerritoryFromGeocoder(inc, muniInfo));
+  }
+
   // Resolució asíncrona del terme municipal (amb caché de 100 m)
   if (tri.converged && !muniInfo && state.online) {
     const targetId = inc.id;
     resolveMunicipality(inc.calc_lat, inc.calc_lon, inc.calc_utm_x, inc.calc_utm_y).then((resolved) => {
+      if (resolved?.comarca) {
+        syncIncidentTerritoryFromGeocoder(inc, resolved);
+      }
       if (state.selectedIncidentId !== targetId) return;
       muniInfo = resolved;
       const line = document.getElementById('inc-municipality-line');

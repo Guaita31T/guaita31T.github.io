@@ -27,6 +27,7 @@ import { getActiveTowers } from '../core/state.js';
 import { escapeHtml, escapeAttr } from '../utils/sanitize.js';
 
 const RAY_LENGTH_M = 28000;
+const MAX_RAY_LENGTH_M = 72000;
 const MAPLIBRE_JS_URL = './vendor/maplibre/maplibre-gl.js';
 const MAPLIBRE_CSS_URL = './vendor/maplibre/maplibre-gl.css';
 
@@ -100,6 +101,13 @@ export function buildIncident3dGeoJson(incident = null, sightings = [], towers =
     });
   }
 
+  const tri = incident?.triangulation;
+  const hasConvergedFocus = Boolean(
+    tri?.converged &&
+    Number.isFinite(tri.utmX) &&
+    Number.isFinite(tri.utmY)
+  );
+
   for (const s of sightings || []) {
     if (!s || s.validation_status === 'descartada') continue;
     if (
@@ -120,9 +128,17 @@ export function buildIncident3dGeoJson(incident = null, sightings = [], towers =
     const color = isOutlier ? '#DC2626' : isPendingCitizen ? '#D97706' : '#22C55E';
     const dashed = isPendingCitizen || isOutlier;
 
-    const pLeftUtm = projectUtmPoint(s.origin_utm_x, s.origin_utm_y, s.azimuth_grid_deg - sigma, RAY_LENGTH_M);
-    const pRightUtm = projectUtmPoint(s.origin_utm_x, s.origin_utm_y, s.azimuth_grid_deg + sigma, RAY_LENGTH_M);
-    const pCenterUtm = projectUtmPoint(s.origin_utm_x, s.origin_utm_y, s.azimuth_grid_deg, RAY_LENGTH_M);
+    let rayLengthM = RAY_LENGTH_M;
+    if (hasConvergedFocus) {
+      const distToFocus = Math.hypot(tri.utmX - s.origin_utm_x, tri.utmY - s.origin_utm_y);
+      if (Number.isFinite(distToFocus) && distToFocus > 0) {
+        rayLengthM = Math.min(MAX_RAY_LENGTH_M, Math.max(RAY_LENGTH_M, distToFocus * 1.15));
+      }
+    }
+
+    const pLeftUtm = projectUtmPoint(s.origin_utm_x, s.origin_utm_y, s.azimuth_grid_deg - sigma, rayLengthM);
+    const pRightUtm = projectUtmPoint(s.origin_utm_x, s.origin_utm_y, s.azimuth_grid_deg + sigma, rayLengthM);
+    const pCenterUtm = projectUtmPoint(s.origin_utm_x, s.origin_utm_y, s.azimuth_grid_deg, rayLengthM);
 
     const pLeft = utm31TToLatLon(pLeftUtm.utmX, pLeftUtm.utmY);
     const pRight = utm31TToLatLon(pRightUtm.utmX, pRightUtm.utmY);
@@ -184,7 +200,6 @@ export function buildIncident3dGeoJson(incident = null, sightings = [], towers =
     });
   }
 
-  const tri = incident?.triangulation;
   let focus = null;
   if (
     tri?.converged &&

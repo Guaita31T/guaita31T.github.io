@@ -26,6 +26,7 @@ import { terrain3dEngine } from './terrain-3d.js';
 import { escapeHtml } from '../utils/sanitize.js';
 
 const RAY_LENGTH_M = 28000;
+const MAX_RAY_LENGTH_M = 72000;
 
 function isFiniteLatLon(lat, lon) {
   return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
@@ -437,6 +438,12 @@ export class MapEngine {
 
     this.incidentLayer.clearLayers();
     const boundsPoints = [];
+    const tri = incident?.triangulation;
+    const hasConvergedFocus = Boolean(
+      tri?.converged &&
+      Number.isFinite(tri.utmX) &&
+      Number.isFinite(tri.utmY)
+    );
 
     for (const s of sightings || []) {
       if (!s || s.validation_status === 'descartada') continue;
@@ -458,9 +465,17 @@ export class MapEngine {
       const opacity = isPendingCitizen ? 0.55 : 0.92;
       const dashArray = isPendingCitizen ? '7 6' : s.is_outlier ? '4 6' : null;
 
-      const pLeftUtm = projectUtmPoint(s.origin_utm_x, s.origin_utm_y, s.azimuth_grid_deg - sigma, RAY_LENGTH_M);
-      const pRightUtm = projectUtmPoint(s.origin_utm_x, s.origin_utm_y, s.azimuth_grid_deg + sigma, RAY_LENGTH_M);
-      const pCenterUtm = projectUtmPoint(s.origin_utm_x, s.origin_utm_y, s.azimuth_grid_deg, RAY_LENGTH_M);
+      let rayLengthM = RAY_LENGTH_M;
+      if (hasConvergedFocus) {
+        const distToFocus = Math.hypot(tri.utmX - s.origin_utm_x, tri.utmY - s.origin_utm_y);
+        if (Number.isFinite(distToFocus) && distToFocus > 0) {
+          rayLengthM = Math.min(MAX_RAY_LENGTH_M, Math.max(RAY_LENGTH_M, distToFocus * 1.15));
+        }
+      }
+
+      const pLeftUtm = projectUtmPoint(s.origin_utm_x, s.origin_utm_y, s.azimuth_grid_deg - sigma, rayLengthM);
+      const pRightUtm = projectUtmPoint(s.origin_utm_x, s.origin_utm_y, s.azimuth_grid_deg + sigma, rayLengthM);
+      const pCenterUtm = projectUtmPoint(s.origin_utm_x, s.origin_utm_y, s.azimuth_grid_deg, rayLengthM);
 
       const pLeft = utm31TToLatLon(pLeftUtm.utmX, pLeftUtm.utmY);
       const pRight = utm31TToLatLon(pRightUtm.utmX, pRightUtm.utmY);
@@ -509,7 +524,6 @@ export class MapEngine {
       boundsPoints.push([s.origin_lat, s.origin_lon]);
     }
 
-    const tri = incident?.triangulation;
     if (
       tri?.converged &&
       isFiniteLatLon(tri.lat, tri.lon) &&
