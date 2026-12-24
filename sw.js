@@ -8,7 +8,7 @@
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
  */
 
-const SHELL_CACHE = 'guaita31t-shell-v3.4.2-fix4';
+const SHELL_CACHE = 'guaita31t-shell-v3.4.2-fix5';
 const TILES_CACHE = 'guaita31t-tiles-v3.4.2';
 const MAX_TILES_CACHED = 900;
 
