@@ -232,6 +232,10 @@ async function bootstrap() {
   window.addEventListener('online', async () => {
     state.online = true;
     const synced = await syncService.flushOutbox();
+    if (authService.isAuthenticatedStaff() && !state.demoMode) {
+      syncService.ensureRealtimeHealthy?.();
+      await syncService.syncIncomingSightings?.({ force: true });
+    }
     updateNetworkIndicators();
     if (synced > 0) showToast(`Cobertura recuperada: ${synced} registres sincronitzats.`);
   });

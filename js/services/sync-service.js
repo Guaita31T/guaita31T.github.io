@@ -649,6 +649,10 @@ class SupabaseAdapter {
     this._checkingSession = false;
     this._boundVisGuard = null;
     this._boundFocusGuard = null;
+    this.realtimeStatus = 'IDLE';
+    this._rtReconnectTimer = null;
+    this._syncingIncoming = false;
+    this._lastIncomingSyncMs = 0;
   }
 
   dbToUiIncident(row) {
@@ -702,10 +706,16 @@ class SupabaseAdapter {
       return cached.url;
     }
     const sb = getSupabaseClient();
-    const { data } = await sb.storage
-      .from(SUPABASE_CONFIG.photoBucket)
-      .createSignedUrl(photoPath, SUPABASE_CONFIG.signedUrlTtlSeconds);
-    const url = data?.signedUrl || null;
+    let url = null;
+    try {
+      const { data } = await sb.storage
+        .from(SUPABASE_CONFIG.photoBucket)
+        .createSignedUrl(photoPath, SUPABASE_CONFIG.signedUrlTtlSeconds);
+      url = data?.signedUrl || null;
+    } catch (err) {
+      console.warn('[Storage] Error signant foto:', err?.message || err);
+      return null;
+    }
     if (url) {
       this.signedPhotoCache.set(photoPath, {
         url,
@@ -1049,20 +1059,128 @@ class SupabaseAdapter {
     }
   }
 
+  async syncIncomingSightings({ force = false } = {}) {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return 0;
+    if (state.demoMode || !authService.isAuthenticatedStaff()) return 0;
+    if (!authService.isCoordinator()) return 0;
+    const now = Date.now();
+    if (!force && now - this._lastIncomingSyncMs < 3000) return 0;
+    if (this._syncingIncoming) return 0;
+
+    this._syncingIncoming = true;
+    this._lastIncomingSyncMs = now;
+    try {
+      const sb = getSupabaseClient();
+      if (!sb) return 0;
+
+      // Consulta ràpida de la safata pendent (incident_id IS NULL i no descartades)
+      // més visuals recents (últims 10 minuts) per capturar qualsevol canvi perdut per WebSocket
+      const recentIso = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+      const [inboxRes, recentRes] = await Promise.all([
+        sb
+          .from('sightings')
+          .select('*')
+          .is('incident_id', null)
+          .neq('validation_status', 'descartada')
+          .order('captured_at', { ascending: false })
+          .limit(200),
+        sb
+          .from('sightings')
+          .select('*')
+          .gte('captured_at', recentIso)
+          .order('captured_at', { ascending: false })
+          .limit(100)
+      ]);
+
+      if (inboxRes.error && recentRes.error) return 0;
+
+      const byId = new Map();
+      for (const row of [...(inboxRes.data || []), ...(recentRes.data || [])]) {
+        if (row?.id && !byId.has(row.id)) byId.set(row.id, row);
+      }
+
+      const freshRows = Array.from(byId.values());
+      const toHydrate = [];
+      let hasNewSighting = false;
+      let hasAnyChange = false;
+
+      for (const row of freshRows) {
+        const existing = state.sightings.find((x) => x.id === row.id);
+        if (!existing) {
+          toHydrate.push(row);
+          hasNewSighting = true;
+          hasAnyChange = true;
+        } else if (
+          existing.incident_id !== row.incident_id ||
+          existing.validation_status !== row.validation_status ||
+          existing.weight_multiplier !== row.weight_multiplier ||
+          Boolean(existing.force_include) !== Boolean(row.force_include) ||
+          existing.photo_path !== row.photo_path
+        ) {
+          toHydrate.push(row);
+          hasAnyChange = true;
+        }
+      }
+
+      if (!hasAnyChange) return 0;
+
+      const hydrated = await this.hydrateSightingsBatch(toHydrate);
+      for (const s of hydrated) {
+        const idx = state.sightings.findIndex((x) => x.id === s.id);
+        if (idx >= 0) state.sightings[idx] = { ...state.sightings[idx], ...s };
+        else state.sightings.unshift(s);
+        await offlineStorage.saveSighting(s).catch(() => {});
+      }
+
+      state.sightings.sort(
+        (a, b) => new Date(b.captured_at || 0).getTime() - new Date(a.captured_at || 0).getTime()
+      );
+      recomputeAllTriangulations();
+      if (hasNewSighting) triggerIncomingAlert(true);
+      notifyState('rt_sighting');
+      return hydrated.length;
+    } catch (err) {
+      console.warn('[Sync] Error en comprovació incremental de safata:', err?.message || err);
+      return 0;
+    } finally {
+      this._syncingIncoming = false;
+    }
+  }
+
+  ensureRealtimeHealthy() {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    if (state.demoMode || !authService.isAuthenticatedStaff()) return;
+    if (!this.realtimeChannel || this.realtimeStatus !== 'SUBSCRIBED') {
+      this.subscribeRealtime();
+    }
+  }
+
   startSessionGuard() {
     this.stopSessionGuard();
     if (typeof window === 'undefined') return;
-    this.sessionGuardTimer = window.setInterval(() => {
+    this.sessionGuardTimer = window.setInterval(async () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      this.verifyActiveSessionAccess();
+      const ok = await this.verifyActiveSessionAccess();
+      if (ok && authService.isCoordinator()) {
+        this.ensureRealtimeHealthy();
+        await this.syncIncomingSightings();
+      }
     }, 15000);
-    this._boundVisGuard = () => {
+    this._boundVisGuard = async () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        this.verifyActiveSessionAccess();
+        const ok = await this.verifyActiveSessionAccess();
+        if (ok && authService.isCoordinator()) {
+          this.ensureRealtimeHealthy();
+          await this.syncIncomingSightings({ force: true });
+        }
       }
     };
-    this._boundFocusGuard = () => {
-      this.verifyActiveSessionAccess();
+    this._boundFocusGuard = async () => {
+      const ok = await this.verifyActiveSessionAccess();
+      if (ok && authService.isCoordinator()) {
+        this.ensureRealtimeHealthy();
+        await this.syncIncomingSightings();
+      }
     };
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this._boundVisGuard);
@@ -1366,6 +1484,9 @@ class SupabaseAdapter {
     }
 
     try {
+      if (outbox.length > 0) {
+        await this.flushOutbox();
+      }
       await this.pullRemoteSnapshot();
       this.subscribeRealtime();
     } catch (err) {
@@ -1531,8 +1652,22 @@ class SupabaseAdapter {
   subscribeRealtime() {
     const sb = getSupabaseClient();
     if (!sb || !authService.isAuthenticatedStaff()) return;
-    if (this.realtimeChannel) sb.removeChannel(this.realtimeChannel);
+    if (this._rtReconnectTimer) {
+      clearTimeout(this._rtReconnectTimer);
+      this._rtReconnectTimer = null;
+    }
+    if (this.realtimeChannel) {
+      try {
+        sb.removeChannel(this.realtimeChannel);
+      } catch {}
+      this.realtimeChannel = null;
+    }
 
+    const wasDisconnected = this.realtimeStatus === 'CHANNEL_ERROR' || this.realtimeStatus === 'TIMED_OUT' || this.realtimeStatus === 'CLOSED';
+    this.realtimeStatus = 'SUBSCRIBING';
+
+    // Nota: només subscrivim postgres_changes a taules incloses a la publicació `supabase_realtime`
+    // (incidents, sightings, fixed_points, app_settings). La revocació de `profiles` arriba via broadcast + guard.
     this.realtimeChannel = sb
       .channel('guaita31t-live')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'incidents' }, async (payload) => {
@@ -1565,12 +1700,17 @@ class SupabaseAdapter {
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'sightings' }, async (payload) => {
         if (!payload.new) return;
-        const s = await this.hydrateSighting(payload.new);
+        let s = { ...payload.new, photo_data: null };
+        try {
+          s = await this.hydrateSighting(payload.new);
+        } catch (err) {
+          console.warn('[Realtime] Fallback hidratant visual:', err?.message || err);
+        }
         const idx = state.sightings.findIndex((x) => x.id === s.id);
         const isNew = idx < 0;
         if (idx >= 0) state.sightings[idx] = { ...state.sightings[idx], ...s };
         else state.sightings.unshift(s);
-        await offlineStorage.saveSighting(s);
+        await offlineStorage.saveSighting(s).catch(() => {});
         recomputeAllTriangulations();
         triggerIncomingAlert(isNew && payload.eventType === 'INSERT');
         notifyState('rt_sighting');
@@ -1590,18 +1730,12 @@ class SupabaseAdapter {
         await offlineStorage.saveMeta('app_settings', state.appSettings).catch(() => {});
         notifyState('app_settings_updated');
       })
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'profiles',
-          filter: `id=eq.${authService.user?.id || ''}`
-        },
-        async () => {
-          await this.verifyActiveSessionAccess(null, { forceNow: true });
-        }
-      )
+      .on('broadcast', { event: 'sighting_inserted' }, async ({ payload }) => {
+        if (!authService.isCoordinator() || state.demoMode) return;
+        const incomingId = payload?.id;
+        if (incomingId && state.sightings.some((x) => x.id === incomingId)) return;
+        await this.syncIncomingSightings({ force: true });
+      })
       .on('broadcast', { event: 'session_revoked' }, async ({ payload }) => {
         const myId = authService.user?.id;
         if (!myId || !payload) return;
@@ -1613,13 +1747,43 @@ class SupabaseAdapter {
           await this.verifyActiveSessionAccess(payload.reason || null, { forceNow: true });
         }
       })
-      .subscribe();
+      .subscribe((status) => {
+        this.realtimeStatus = status;
+        if (status === 'SUBSCRIBED') {
+          if (wasDisconnected && authService.isCoordinator()) {
+            this.syncIncomingSightings({ force: true });
+          }
+          return;
+        }
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          if (authService.isCoordinator()) {
+            this.syncIncomingSightings();
+          }
+          if (
+            !this._rtReconnectTimer &&
+            typeof window !== 'undefined' &&
+            navigator.onLine &&
+            authService.isAuthenticatedStaff() &&
+            !state.demoMode
+          ) {
+            this._rtReconnectTimer = window.setTimeout(() => {
+              this._rtReconnectTimer = null;
+              this.ensureRealtimeHealthy();
+            }, 4000);
+          }
+        }
+      });
 
     this.startSessionGuard();
   }
 
   disconnectRealtime() {
     this.stopSessionGuard();
+    if (this._rtReconnectTimer) {
+      clearTimeout(this._rtReconnectTimer);
+      this._rtReconnectTimer = null;
+    }
+    this.realtimeStatus = 'IDLE';
     const sb = getSupabaseClient();
     if (sb && this.realtimeChannel) {
       sb.removeChannel(this.realtimeChannel);
@@ -1961,11 +2125,23 @@ class SupabaseAdapter {
       }
     }
 
-    if (!isCitizen && !state.sightings.some((s) => s.id === record.id)) {
-      state.sightings.unshift(record);
-      await offlineStorage.saveSighting(record);
-      recomputeAllTriangulations();
-      notifyState('sighting_inserted');
+    if (!isCitizen) {
+      if (!state.sightings.some((s) => s.id === record.id)) {
+        state.sightings.unshift(record);
+        await offlineStorage.saveSighting(record);
+        recomputeAllTriangulations();
+        notifyState('sighting_inserted');
+      }
+      // Doble via instantània: avisem Coordinació per broadcast a més de postgres_changes
+      if (this.realtimeChannel) {
+        this.realtimeChannel
+          .send({
+            type: 'broadcast',
+            event: 'sighting_inserted',
+            payload: { id: record.id, sent_at: Date.now() }
+          })
+          .catch(() => {});
+      }
     }
     return record;
   }

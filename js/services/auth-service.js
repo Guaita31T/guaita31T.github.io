@@ -180,9 +180,30 @@ export const authService = {
       if (event === 'PASSWORD_RECOVERY') {
         this.pendingPasswordSetupType = 'recovery';
       }
-      this.user = session?.user || null;
-      this.profile = null;
+      const nextUser = session?.user || null;
+      const sameUserLoaded = Boolean(
+        nextUser && this.profile && this.profile.id === nextUser.id
+      );
+
+      this.user = nextUser;
+      if (!sameUserLoaded) {
+        this.profile = null;
+      }
+
       if (this.user) {
+        // Evitem esborrar this.profile en INITIAL_SESSION o TOKEN_REFRESHED del mateix usuari
+        // (causava una condició de cursa que avortava pullRemoteSnapshot() i subscribeRealtime()).
+        if (event === 'INITIAL_SESSION' && sameUserLoaded) {
+          if (this.pendingPasswordSetupType) {
+            cleanAuthCallbackUrl();
+            notifyState('password_setup_required');
+          }
+          return;
+        }
+        if (event === 'TOKEN_REFRESHED' && sameUserLoaded) {
+          return;
+        }
+
         await this.loadProfile();
         if (this.pendingPasswordSetupType) {
           cleanAuthCallbackUrl();
@@ -195,6 +216,7 @@ export const authService = {
               : 'auth_changed'
         );
       } else {
+        this.profile = null;
         this.pendingPasswordSetupType = null;
         state.demoMode = false;
         state.incidents = [];
