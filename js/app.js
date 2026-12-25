@@ -3,7 +3,7 @@
  * accés diferenciat Coordinació vs Vigilant / Agent, Mode Dia/Nit, avís acústic i offline.
  * @project Guaita31T
  * @module app
- * @version 3.4.2
+ * @version 3.5.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -129,7 +129,7 @@ function renderRestrictedView() {
       <article class="card" style="text-align:center;padding:24px 20px;">
         <h2 style="margin:0 0 8px 0;font-size:1.15rem;">Accés restringit a personal operatiu</h2>
         <p style="margin:0 0 18px 0;font-size:0.88rem;color:var(--text-muted);line-height:1.5;">
-          Aquesta instància de <strong>Guaita31T</strong> està configurada en mode operatiu intern per a equips de prevenció d'incendis forestals (Vigilants / Agents, Torres de guaita, Guardes de Parc i Sala de Control / Coordinació PVI).
+          Aquesta instància de <strong>Guaita31T</strong> està configurada en mode operatiu intern per a equips de prevenció d'incendis forestals (Vigilants / Agents, Torres de guaita, Guardes de Parc, ADF i Sala de Control / Coordinació PVI).
         </p>
         <div style="display:flex;flex-direction:column;gap:10px;max-width:340px;margin:0 auto;">
           <button id="restricted-login-agent" type="button" class="btn btn-forest btn-lg">Accés Vigilant / Agent</button>

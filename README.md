@@ -1,4 +1,4 @@
-# Guaita31T (v3.4.2)
+# Guaita31T (v3.5.0)
 
 **Aplicació Web Progressiva (PWA) 100% offline-first per a la triangulació col·laborativa en temps real de columnes de fum i detecció primerenca d'incendis forestals en coordenades oficials ETRS89 UTM Fus 31T (EPSG:25831).**
 
@@ -6,11 +6,11 @@ Dissenyada específicament com a eina operativa interna per al **Programa de Vig
 
 ---
 
-## Arquitectura i Funcionalitats Clau (v3.4.2)
+## Arquitectura i Funcionalitats Clau (v3.5.0)
 
 ### 1. Mode Intern per Defecte i Control d'Accés (RBAC + RLS Endurit)
 * **Eina 100% interna per defecte (`citizenPortalEnabled: false`):** Els usuaris sense sessió veuen una pantalla institucional neta d'accés restringit amb accés prioritari directe al **112** i els portals **Accés Vigilant / Agent** i **Accés Coordinació**. El portal ciutadà (wizard 3 passos + anti-spam + Edge Function) resta disponible com a mòdul opcional activable per configuració (`js/config/env.js`).
-* **Vigilant / Agent, Torre Fixa i Guarda de Parc (`pvi`, `tower`, `park_ranger`):** Compte individual amb indicatiu bloquejat des de `public.profiles`, captura per càmera **HUD 3D** amb segell fotogràfic, descripció tàctil opcional de la columna (sense camps preseleccionats) i cua local IndexedDB.
+* **Vigilant / Agent, Torre Fixa, Guarda de Parc i ADF (`pvi`, `tower`, `park_ranger`, `adf`):** Compte individual amb indicatiu bloquejat des de `public.profiles`, captura per càmera **HUD 3D** amb segell fotogràfic, descripció tàctil opcional de la columna (sense camps preseleccionats) i cua local IndexedDB.
 * **Coordinació / Sala de Control (`coord`):** Tauler de 3 columnes amb safata intel·ligent (*z-score* adaptatiu + creuament sobre 1 visual), **Arxiu de visuals descartades** recuperable en 1 clic, **+ Visual per Ràdio**, **Catàleg dinàmic de 21 torres** (CRUD + CSV), **Fusió d'incidents**, **Estadístiques KPIs**, **Mode Demo Interactiu** (`DIBA2027`, 14 passos en sandbox) i **Gestió completa de Personal**.
 * **Visor Directe de Focus ICGC (`?focus=lat,lon`):** Sempre accessible sense login per despatxar equips d'extinció amb marcador exacte, cercle 95%, GPS en directe, GPX 1.1 i Codi QR offline.
 
@@ -115,3 +115,9 @@ node --test tests/geo-math.test.mjs tests/sensors-and-data.test.mjs
 * **Plantilla oficial d'Excel amb desplegables i resum (`assets/templates/guaita31t_plantilla_personal.xlsx`):** Descarregable amb un clic des de **Coordinació → Personal → Plantilla Excel (.xlsx)** (i disponible offline via Service Worker). Inclou 3 pestanyes (*Personal* amb desplegables de Rol, Sector i Estat + format condicional, *Resum* amb fórmules i gràfic, i *Instruccions*).
 * **Pantalla de previsualització i informe de resultat (`js/ui/coord-modals.js`, `towers-catalog.js`):** Abans d'enviar cap correu mostra quantes altes noves, quants correus de benvinguda ENS, quantes actualitzacions/baixes i quins errors o duplicats hi ha fila per fila.
 * **Control de ritme SMTP i recompte d'enviaments (`manage-staff-users/index.ts`, `sync-service.js`):** Nova acció `list_staff_emails` per identificar comptes existents abans d'importar, pausa de 250 ms entre invitacions SMTP per evitar bloquejos de ràfega en lots grans i retorn detallat fila per fila (`invitesSent` + `results`).
+
+### Novetats `v3.5.0` (Integració nativa de les ADF — Agrupacions de Defensa Forestal)
+* **Rol operatiu dedicat `adf` (PostgreSQL / RLS / Edge Function / Nucli geodèsic):** Nou valor `'adf'` a l'`ENUM public.user_role` amb script incremental idempotent (`supabase/09_rol_adf.sql`), actualització completa de polítiques RLS (`incidents`, `sightings`, `storage.objects`), perfil propi a `ROLE_PROFILE` (`±3,0°`, pes base `0,78`, etiqueta `ADF`) i suport a l'Edge Function `manage-staff-users` (altes ENS, importació massiva i baixa per rol).
+* **Gestió independent d'ADF a Sala de Control (`coord-modals.js`, `field-view.js`, `auth-modal.js`):** Selector de filtre per rol al panell de Personal (`Tots els rols`, `Vigilant / Agent`, `Torre / Guaita`, `Guarda de Parc`, `ADF`, `Coordinació`) amb baixa massiva segmentada per sector i rol, suport a `+ Visual per Ràdio`, Arxiu de descartades, Estadístiques i Mode Demo (`ADF-247`).
+* **Plantilla oficial Excel `.xlsx` i CSV actualitzats (`guaita31t_plantilla_personal.xlsx`, `towers-catalog.js`):** Desplegable de rol ampliat amb `ADF`, fila d'exemple `ADF-247`, pestanya `Resum` i gràfic actualitzats amb comptador propi d'ADF.
+* **Service Worker `v3.5.0` (`sw.js`):** Actualització neta de la memòria cau (`guaita31t-shell-v3.5.0`).

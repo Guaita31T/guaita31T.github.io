@@ -3,7 +3,7 @@
  * (sense fitxers externs, 100% offline, desbloqueig automàtic en el primer gest i control de silenci persistent).
  * @project Guaita31T
  * @module services/audio-alert
- * @version 3.4.2
+ * @version 3.5.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).

@@ -3,7 +3,7 @@
  * (12 xarxa Collserola/AMB + 9 xarxa DIBA en ETRS89 UTM 31T) i opcions de descripció de columna de fum.
  * @project Guaita31T
  * @module data/towers-catalog
- * @version 3.4.2
+ * @version 3.5.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -406,7 +406,7 @@ export const SMOKE_CANT_OPTIONS = {
   ]
 };
 
-const VALID_STAFF_CSV_ROLES = new Set(['coord', 'pvi', 'tower', 'park_ranger']);
+const VALID_STAFF_CSV_ROLES = new Set(['coord', 'pvi', 'tower', 'park_ranger', 'adf']);
 const STAFF_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function stripAccents(str) {
@@ -424,6 +424,7 @@ function normalizeStaffRoleCell(raw) {
   if (s.includes('coord') || s.includes('sala')) return 'coord';
   if (s.includes('torre') || s.includes('guaita')) return 'tower';
   if (s.includes('guarda') || s.includes('parc') || s.includes('ranger')) return 'park_ranger';
+  if (s === 'adf' || s.includes('adf') || s.includes('defensa forestal')) return 'adf';
   if (s.includes('vigilant') || s.includes('agent') || s === 'pvi') return 'pvi';
   return s;
 }
@@ -465,6 +466,7 @@ export function buildStaffCsvTemplate() {
     ['agent01@diba.cat', '', 'AG-MN-01', 'Vigilant', 'Metropolità Nord', 'Actiu'],
     ['torre.obac@diba.cat', '', 'T-OBAC', 'Torre', 'Metropolità Nord', 'Actiu'],
     ['guarda01@diba.cat', 'ParcNatural26!', 'GP-01', 'Guarda de Parc', 'Catalunya Central', 'Actiu'],
+    ['adf247@diba.cat', '', 'ADF-247', 'ADF', 'Metropolità Nord', 'Actiu'],
     ['agent.baixa@diba.cat', '', 'AG-MS-04', 'Vigilant', 'Metropolità Sud', 'Bloquejat']
   ];
   return '\uFEFF' + rows.map((r) => r.join(';')).join('\r\n') + '\r\n';

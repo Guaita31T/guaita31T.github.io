@@ -18,7 +18,7 @@
  *   (La funció verifica internament el JWT amb sbAdmin.auth.getUser(jwt) i exigeix role='coord'.)
  *
  * @project Guaita31T
- * @version 3.4.2
+ * @version 3.5.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -32,7 +32,7 @@ const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS'
 };
 
-const VALID_STAFF_ROLES = new Set(['coord', 'pvi', 'tower', 'park_ranger']);
+const VALID_STAFF_ROLES = new Set(['coord', 'pvi', 'tower', 'park_ranger', 'adf']);
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_BULK_ROWS = 100;
 
@@ -69,7 +69,8 @@ function getRoleDisplayLabel(role: string): string {
     coord: 'Coordinació / Sala de Control',
     pvi: 'Vigilant / Agent PVI',
     tower: 'Torre / Punt de Guaita',
-    park_ranger: 'Guarda de Parc Natural'
+    park_ranger: 'Guarda de Parc Natural',
+    adf: 'ADF (Agrupació de Defensa Forestal)'
   };
   return labels[role] || role;
 }
@@ -240,7 +241,7 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'INVALID_CALLSIGN', message: 'Cal especificar un indicatiu (ex. AG-MN-05).' }, 400);
     }
     if (!role) {
-      return jsonResponse({ error: 'INVALID_ROLE', message: 'Rol no vàlid (coord, pvi, tower o park_ranger).' }, 400);
+      return jsonResponse({ error: 'INVALID_ROLE', message: 'Rol no vàlid (coord, pvi, tower, park_ranger o adf).' }, 400);
     }
 
     let createdUserId = '';
@@ -526,7 +527,7 @@ Deno.serve(async (req: Request) => {
     const sectorFilter = typeof body.sector_id === 'string' ? body.sector_id.trim().toUpperCase() : 'ALL';
     const targetRoles = Array.isArray(body.roles)
       ? body.roles.map((r) => String(r).toLowerCase()).filter((r) => VALID_STAFF_ROLES.has(r) && r !== 'coord')
-      : ['pvi', 'tower', 'park_ranger'];
+      : ['pvi', 'tower', 'park_ranger', 'adf'];
 
     if (!targetRoles.length) {
       return jsonResponse({ error: 'NO_TARGET_ROLES', message: 'Cap rol operatiu seleccionat per desactivar.' }, 400);

@@ -1,6 +1,6 @@
 -- =============================================================================
 -- Guaita31T — Esquema PostgreSQL / PostGIS, Seguretat RLS, Auditoria i Realtime
--- @version 3.4.2
+-- @version 3.5.0
 -- @author Lluís Calsina Pipó - Guaita31T
 -- @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
 -- @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -12,7 +12,7 @@ CREATE EXTENSION IF NOT EXISTS postgis;
 
 -- 2. TIPUS ENUMERATS
 DO $$ BEGIN
-  CREATE TYPE public.user_role AS ENUM ('coord', 'tower', 'pvi', 'park_ranger', 'citizen');
+  CREATE TYPE public.user_role AS ENUM ('coord', 'tower', 'pvi', 'park_ranger', 'adf', 'citizen');
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 DO $$ BEGIN
@@ -286,10 +286,10 @@ CREATE POLICY "profiles_coord_manage"
 
 CREATE POLICY "incidents_read_staff"
   ON public.incidents FOR SELECT TO authenticated
-  USING (public.get_my_role() IN ('coord', 'tower', 'pvi', 'park_ranger'));
+  USING (public.get_my_role() IN ('coord', 'tower', 'pvi', 'park_ranger', 'adf'));
 CREATE POLICY "incidents_insert_staff"
   ON public.incidents FOR INSERT TO authenticated
-  WITH CHECK (public.get_my_role() IN ('coord', 'tower', 'pvi', 'park_ranger'));
+  WITH CHECK (public.get_my_role() IN ('coord', 'tower', 'pvi', 'park_ranger', 'adf'));
 CREATE POLICY "incidents_update_coord"
   ON public.incidents FOR UPDATE TO authenticated
   USING (public.get_my_role() = 'coord')
@@ -300,7 +300,7 @@ CREATE POLICY "incidents_delete_coord"
 
 CREATE POLICY "sightings_read_staff"
   ON public.sightings FOR SELECT TO authenticated
-  USING (public.get_my_role() IN ('coord', 'tower', 'pvi', 'park_ranger'));
+  USING (public.get_my_role() IN ('coord', 'tower', 'pvi', 'park_ranger', 'adf'));
 
 CREATE POLICY "sightings_insert_citizen_anon"
   ON public.sightings FOR INSERT TO anon
@@ -315,7 +315,7 @@ CREATE POLICY "sightings_insert_citizen_anon"
 CREATE POLICY "sightings_insert_staff"
   ON public.sightings FOR INSERT TO authenticated
   WITH CHECK (
-    public.get_my_role() IN ('coord', 'tower', 'pvi', 'park_ranger')
+    public.get_my_role() IN ('coord', 'tower', 'pvi', 'park_ranger', 'adf')
     AND (observer_id = auth.uid() OR public.get_my_role() = 'coord')
   );
 
@@ -341,14 +341,14 @@ CREATE POLICY "photos_upload_staff"
   ON storage.objects FOR INSERT TO authenticated
   WITH CHECK (
     bucket_id = 'sightings-photos'
-    AND public.get_my_role() IN ('coord', 'tower', 'pvi', 'park_ranger')
+    AND public.get_my_role() IN ('coord', 'tower', 'pvi', 'park_ranger', 'adf')
   );
 
 CREATE POLICY "photos_read_staff"
   ON storage.objects FOR SELECT TO authenticated
   USING (
     bucket_id = 'sightings-photos'
-    AND public.get_my_role() IN ('coord', 'tower', 'pvi', 'park_ranger')
+    AND public.get_my_role() IN ('coord', 'tower', 'pvi', 'park_ranger', 'adf')
   );
 
 -- 11. PUBLICACIÓ SUPABASE REALTIME

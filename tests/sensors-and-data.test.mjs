@@ -3,7 +3,7 @@
  * i sanejament de catàleg de torres (normalizeTowerRecord, parseTowersCsv).
  * Execució: node --test tests/sensors-and-data.test.mjs
  * @project Guaita31T
- * @version 3.4.2
+ * @version 3.5.0
  */
 
 import test from 'node:test';
@@ -337,20 +337,23 @@ test('11. parseStaffCsv + buildStaffCsvTemplate: suporta plantilla Excel en cata
   assert.equal(tpl.startsWith('\uFEFFCorreu;Contrasenya;Indicatiu;Rol;Sector;Estat'), true);
   const parsedTpl = parseStaffCsv(tpl);
   assert.equal(parsedTpl.errors.length, 0);
-  assert.equal(parsedTpl.rows.length, 4);
+  assert.equal(parsedTpl.rows.length, 5);
   assert.equal(parsedTpl.rows[0].role, 'pvi');
   assert.equal(parsedTpl.rows[0].sector_id, 'METRO_NORD');
   assert.equal(parsedTpl.rows[0].is_active, true);
   assert.equal(parsedTpl.rows[2].role, 'park_ranger');
   assert.equal(parsedTpl.rows[2].sector_id, 'CAT_CENTRAL');
-  assert.equal(parsedTpl.rows[3].sector_id, 'METRO_SUD');
-  assert.equal(parsedTpl.rows[3].is_active, false);
+  assert.equal(parsedTpl.rows[3].role, 'adf');
+  assert.equal(parsedTpl.rows[3].callsign, 'ADF-247');
+  assert.equal(parsedTpl.rows[4].sector_id, 'METRO_SUD');
+  assert.equal(parsedTpl.rows[4].is_active, false);
 
   // 2) Format tècnic + validació de files errònies
   const csv = [
     'email;password;callsign;role;sector_id;is_active',
     'agent01@diba.cat;Segura2026!;ag-mn-01;pvi;metro_nord;true',
     'torre.mola@diba.cat;Torre2026!;T-MOLA;tower;METRO_NORD;si',
+    'adf.sabadell@diba.cat;;ADF-247;adf;METRO_NORD;actiu',
     'agent.baixa@diba.cat;;AG-MS-04;pvi;METRO_SUD;baixa',
     'correu-invalid;12345678;AG-ERR;pvi;METRO_NORD;true',
     'rol.erroni@diba.cat;12345678;AG-ERR2;admin;METRO_NORD;true',
@@ -358,14 +361,15 @@ test('11. parseStaffCsv + buildStaffCsvTemplate: suporta plantilla Excel en cata
   ].join('\n');
 
   const { rows, errors } = parseStaffCsv(csv);
-  assert.equal(rows.length, 3);
+  assert.equal(rows.length, 4);
   assert.equal(errors.length, 3);
   assert.equal(rows[0].callsign, 'AG-MN-01');
-  assert.equal(rows[2].is_active, false);
+  assert.equal(rows[2].role, 'adf');
+  assert.equal(rows[3].is_active, false);
 });
 
-test('12. Configuració pre-auditoria v3.4.2: versió unificada, portal ciutadà desactivat i codi base sense claus', () => {
-  assert.equal(APP_VERSION, '3.4.2');
+test('12. Configuració pre-auditoria v3.5.0: versió unificada, portal ciutadà desactivat i codi base sense claus', () => {
+  assert.equal(APP_VERSION, '3.5.0');
   assert.equal(FEATURE_FLAGS.citizenPortalEnabled, false);
   assert.equal(FEATURE_FLAGS.staffAdminEdgeFunctionName, 'manage-staff-users');
   // Sense env.js carregat a Node, el codi base no conté credencials hardcodejades
@@ -500,7 +504,7 @@ test('15. Vista 3D Tàctica: generació GeoJSON (cons, raigs, el·lipse, torres)
   assert.ok(cam.zoom >= 11 && cam.zoom <= 14);
 });
 
-test('16. Lector natiu Excel (.xlsx) sobre la plantilla oficial i detecció de duplicats (v3.4.2)', async () => {
+test('16. Lector natiu Excel (.xlsx) sobre la plantilla oficial (inclòs rol ADF) i detecció de duplicats (v3.5.0)', async () => {
   const { readFileSync } = await import('node:fs');
   const { readXlsxWorkbook, pickStaffWorksheet } = await import('../js/utils/xlsx-reader.js');
   const { parseStaffMatrix } = await import('../js/data/towers-catalog.js');
@@ -514,14 +518,17 @@ test('16. Lector natiu Excel (.xlsx) sobre la plantilla oficial i detecció de d
 
   const parsed = parseStaffMatrix(sheet.rows);
   assert.equal(parsed.errors.length, 0);
-  assert.equal(parsed.rows.length, 4);
+  assert.equal(parsed.rows.length, 5);
   assert.equal(parsed.rows[0].email, 'agent01@diba.cat');
   assert.equal(parsed.rows[0].callsign, 'AG-MN-01');
   assert.equal(parsed.rows[0].role, 'pvi');
   assert.equal(parsed.rows[0].sector_id, 'METRO_NORD');
   assert.equal(parsed.rows[0].is_active, true);
   assert.equal(parsed.rows[0].password, '');
-  assert.equal(parsed.rows[3].is_active, false);
+  assert.equal(parsed.rows[3].email, 'adf247@diba.cat');
+  assert.equal(parsed.rows[3].callsign, 'ADF-247');
+  assert.equal(parsed.rows[3].role, 'adf');
+  assert.equal(parsed.rows[4].is_active, false);
 
   const dupTest = parseStaffMatrix([
     { rowNumber: 1, cells: ['Correu', 'Indicatiu', 'Rol', 'Sector', 'Estat'] },

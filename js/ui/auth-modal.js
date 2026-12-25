@@ -3,7 +3,7 @@
  * amb validació estricta del perfil assignat a cada usuari individual.
  * @project Guaita31T
  * @module ui/auth-modal
- * @version 3.4.2
+ * @version 3.5.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -54,7 +54,7 @@ export function openAuthModal(portal = 'agent') {
                  ${
                    isCoordTab
                      ? 'Accés exclusiu per a Tècnics de Sector i Sala de Control (Coordinació PVI) amb rol <strong>coord</strong>.'
-                     : 'Accés individual per a cada Vigilant / Agent, Torre de guaita o Guarda de Parc amb el seu compte personal.'
+                     : 'Accés individual per a cada Vigilant / Agent, Torre de guaita, Guarda de Parc o compte d’ADF.'
                  }
                </p>
                <form id="auth-form" style="display:flex;flex-direction:column;gap:10px;">

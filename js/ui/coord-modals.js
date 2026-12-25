@@ -7,7 +7,7 @@
  * - Control de personal / agents sense SQL (public.profiles)
  * @project Guaita31T
  * @module ui/coord-modals
- * @version 3.4.2
+ * @version 3.5.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -172,6 +172,7 @@ export function openRadioSightingModal(defaultIncidentId = null, prefill = null)
               <option value="tower" ${draft.role === 'tower' ? 'selected' : ''}>Torre / Guaita fixa (±1.5°)</option>
               <option value="pvi" ${draft.role === 'pvi' ? 'selected' : ''}>Vigilant / Agent (±3°)</option>
               <option value="park_ranger" ${draft.role === 'park_ranger' ? 'selected' : ''}>Guarda de Parc (±3°)</option>
+              <option value="adf" ${draft.role === 'adf' ? 'selected' : ''}>ADF (±3°)</option>
               ${state.demoMode || syncService.mode === 'simulator' ? `<option value="citizen" ${draft.role === 'citizen' ? 'selected' : ''}>Ciutadà (±6° · Pendent)</option>` : ''}
             </select>
           </label>
@@ -1019,6 +1020,7 @@ export async function openStaffManagerModal() {
 
   let profiles = [];
   let sectorFilter = 'ALL';
+  let roleFilter = 'ALL';
   let staffEmailsById = {};
   try {
     profiles = await syncService.loadProfiles();
@@ -1030,7 +1032,9 @@ export async function openStaffManagerModal() {
   }
 
   const renderStaff = () => {
-    const visibleProfiles = profiles.filter((p) => sectorFilter === 'ALL' || p.sector_id === sectorFilter);
+    const visibleProfiles = profiles.filter(
+      (p) => (sectorFilter === 'ALL' || p.sector_id === sectorFilter) && (roleFilter === 'ALL' || p.role === roleFilter)
+    );
     const activeNonCoordCount = visibleProfiles.filter((p) => p.is_active && p.role !== 'coord').length;
 
     modal.innerHTML = `
@@ -1064,7 +1068,7 @@ export async function openStaffManagerModal() {
               <span id="sm-pass-hint" class="hidden" style="font-size:0.7rem;font-weight:600;color:var(--forest-green);line-height:1.3;">${escapeHtml(PASSWORD_POLICY_HINT)}</span>
             </label>
             <label class="field-lbl">Indicatiu oficial
-              <input id="sm-new-callsign" type="text" required placeholder="Ex. AG-MN-12" />
+              <input id="sm-new-callsign" type="text" required placeholder="Ex. AG-MN-12 o ADF-247" />
             </label>
           </div>
           <div class="form-grid-3" style="align-items:end;">
@@ -1073,6 +1077,7 @@ export async function openStaffManagerModal() {
                 <option value="pvi">Vigilant / Agent</option>
                 <option value="tower">Torre / Guaita</option>
                 <option value="park_ranger">Guarda de Parc</option>
+                <option value="adf">ADF</option>
                 <option value="coord">Coordinació</option>
               </select>
             </label>
@@ -1093,9 +1098,17 @@ export async function openStaffManagerModal() {
 
         <div class="sub-card" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-            <select id="sm-filter-sector" aria-label="Filtrar comptes per sector" style="max-width:200px;">
+            <select id="sm-filter-sector" aria-label="Filtrar comptes per sector" style="max-width:190px;">
               <option value="ALL" ${sectorFilter === 'ALL' ? 'selected' : ''}>Tots els sectors (${profiles.length})</option>
               ${SECTORS_CATALOG.map((s) => `<option value="${escapeAttr(s.id)}" ${sectorFilter === s.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
+            </select>
+            <select id="sm-filter-role" aria-label="Filtrar comptes per rol" style="max-width:165px;">
+              <option value="ALL" ${roleFilter === 'ALL' ? 'selected' : ''}>Tots els rols</option>
+              <option value="pvi" ${roleFilter === 'pvi' ? 'selected' : ''}>Vigilant / Agent</option>
+              <option value="tower" ${roleFilter === 'tower' ? 'selected' : ''}>Torre / Guaita</option>
+              <option value="park_ranger" ${roleFilter === 'park_ranger' ? 'selected' : ''}>Guarda de Parc</option>
+              <option value="adf" ${roleFilter === 'adf' ? 'selected' : ''}>ADF</option>
+              <option value="coord" ${roleFilter === 'coord' ? 'selected' : ''}>Coordinació</option>
             </select>
             <label class="btn btn-forest btn-sm" style="cursor:pointer;" title="Puja un arxiu Excel (.xlsx) o CSV per revisar les altes i enviar els correus de benvinguda">
               Importar Excel (.xlsx / .csv)
@@ -1128,6 +1141,7 @@ export async function openStaffManagerModal() {
                       <option value="pvi" ${p.role === 'pvi' ? 'selected' : ''}>Vigilant / Agent</option>
                       <option value="tower" ${p.role === 'tower' ? 'selected' : ''}>Torre / Guaita</option>
                       <option value="park_ranger" ${p.role === 'park_ranger' ? 'selected' : ''}>Guarda de Parc</option>
+                      <option value="adf" ${p.role === 'adf' ? 'selected' : ''}>ADF</option>
                     </select>
                     <select class="sm-sector" aria-label="Sector" ${lockAdminRow ? 'disabled' : ''}>
                       ${SECTORS_CATALOG.map((s) => `<option value="${escapeAttr(s.id)}" ${p.sector_id === s.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`).join('')}
@@ -1198,6 +1212,13 @@ export async function openStaffManagerModal() {
       sectorFilter = e.target.value;
       renderStaff();
     };
+    const roleFilterEl = document.getElementById('sm-filter-role');
+    if (roleFilterEl) {
+      roleFilterEl.onchange = (e) => {
+        roleFilter = e.target.value;
+        renderStaff();
+      };
+    }
 
     document.getElementById('sm-create-form').onsubmit = async (e) => {
       e.preventDefault();
@@ -1326,14 +1347,22 @@ export async function openStaffManagerModal() {
 
     document.getElementById('sm-bulk-deact').onclick = async () => {
       const scopeLabel = sectorFilter === 'ALL' ? 'tots els sectors' : getSectorNameById(sectorFilter);
+      const targetRoles =
+        roleFilter !== 'ALL' && roleFilter !== 'coord'
+          ? [roleFilter]
+          : ['pvi', 'tower', 'park_ranger', 'adf'];
+      const roleScopeLabel =
+        roleFilter !== 'ALL' && roleFilter !== 'coord'
+          ? ` (rol ${ROLE_PROFILE[roleFilter]?.label || roleFilter})`
+          : '';
       const ok = confirm(
-        `Vols donar de baixa (bloquejar l'accés) als ${activeNonCoordCount} agents/torres actius de ${scopeLabel}?\n\nEls comptes de Coordinació no es veuran afectats i qualsevol agent es podrà reactivar després.`
+        `Vols donar de baixa (bloquejar l'accés) als ${activeNonCoordCount} comptes operatius actius de ${scopeLabel}${roleScopeLabel}?\n\nEls comptes de Coordinació no es veuran afectats i qualsevol compte es podrà reactivar després.`
       );
       if (!ok) return;
       try {
-        const res = await syncService.bulkDeactivateStaff({ sectorId: sectorFilter });
+        const res = await syncService.bulkDeactivateStaff({ sectorId: sectorFilter, roles: targetRoles });
         profiles = [...state.profiles];
-        showToast(`${res.deactivatedCount || 0} comptes operatius desactivats (${scopeLabel}).`);
+        showToast(`${res.deactivatedCount || 0} comptes operatius desactivats (${scopeLabel}${roleScopeLabel}).`);
         renderStaff();
       } catch (err) {
         showToast(`Error en baixa massiva: ${err.message}`);
@@ -1434,7 +1463,8 @@ function openStaffImportPreviewModal({
     coord: 'Coordinació',
     pvi: 'Vigilant / Agent',
     tower: 'Torre / Guaita',
-    park_ranger: 'Guarda de Parc'
+    park_ranger: 'Guarda de Parc',
+    adf: 'ADF'
   };
 
   let sendInvites = true;
@@ -1794,6 +1824,7 @@ export function openDiscardedArchiveModal() {
             <option value="tower" ${roleFilter === 'tower' ? 'selected' : ''}>Torre / Guaita fixa</option>
             <option value="pvi" ${roleFilter === 'pvi' ? 'selected' : ''}>Vigilant / Agent</option>
             <option value="park_ranger" ${roleFilter === 'park_ranger' ? 'selected' : ''}>Guarda de Parc</option>
+            <option value="adf" ${roleFilter === 'adf' ? 'selected' : ''}>ADF</option>
             <option value="citizen" ${roleFilter === 'citizen' ? 'selected' : ''}>Ciutadà</option>
           </select>
         </div>
@@ -1914,6 +1945,7 @@ function defaultDemoCallsign(role) {
   if (role === 'citizen') return `CIUTADA-${rnd}`;
   if (role === 'pvi') return `AG-MN-${String(Math.floor(10 + Math.random() * 89))}`;
   if (role === 'park_ranger') return `GP-${String(Math.floor(10 + Math.random() * 89))}`;
+  if (role === 'adf') return `ADF-${String(Math.floor(100 + Math.random() * 299))}`;
   return 'T-OBAC';
 }
 
@@ -1945,7 +1977,8 @@ export function openDemoSightingModal(prefill = null) {
     { id: 'citizen', label: 'Ciutadà', meta: '±6° · Pendent' },
     { id: 'pvi', label: 'Vigilant / Agent', meta: '±3° · Validada' },
     { id: 'tower', label: 'Torre fixa', meta: '±1,5° · Validada' },
-    { id: 'park_ranger', label: 'Guarda de Parc', meta: '±3° · Validada' }
+    { id: 'park_ranger', label: 'Guarda de Parc', meta: '±3° · Validada' },
+    { id: 'adf', label: 'ADF', meta: '±3° · Validada' }
   ];
 
   modal.innerHTML = `

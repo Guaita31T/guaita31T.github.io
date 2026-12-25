@@ -5,7 +5,7 @@
  * (suportant tant `sharedStrings` d'Excel/Sheets/LibreOffice com `inlineStr` d'openpyxl).
  * @project Guaita31T
  * @module utils/xlsx-reader
- * @version 3.4.2
+ * @version 3.5.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).

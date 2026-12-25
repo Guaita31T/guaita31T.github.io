@@ -4,7 +4,7 @@
  * LOO, validació de domini UTM 31T i agrupació adaptativa d'avisos.
  * @project Guaita31T
  * @module core/geo-math
- * @version 3.4.2
+ * @version 3.5.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -56,6 +56,7 @@ export const ROLE_PROFILE = {
   tower:       { baseWeight: 1.00, angularSigmaDeg: 1.5, defaultGpsAcc: 1.0,  label: 'Torre / Guaita fixa' },
   pvi:         { baseWeight: 0.78, angularSigmaDeg: 3.0, defaultGpsAcc: 12.0, label: 'Vigilant / Agent' },
   park_ranger: { baseWeight: 0.78, angularSigmaDeg: 3.0, defaultGpsAcc: 12.0, label: 'Guarda de Parc' },
+  adf:         { baseWeight: 0.78, angularSigmaDeg: 3.0, defaultGpsAcc: 12.0, label: 'ADF' },
   coord:       { baseWeight: 0.85, angularSigmaDeg: 2.0, defaultGpsAcc: 5.0,  label: 'Coordinació' },
   citizen:     { baseWeight: 0.35, angularSigmaDeg: 6.0, defaultGpsAcc: 25.0, label: 'Ciutadà' }
 };

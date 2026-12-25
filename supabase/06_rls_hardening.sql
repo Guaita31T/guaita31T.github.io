@@ -2,7 +2,7 @@
 -- Guaita31T — Enduriment de seguretat RLS, immutabilitat forense i suport IP-hash
 -- Script incremental i 100% re-executable a Supabase -> SQL Editor.
 -- @project Guaita31T
--- @version 3.4.2
+-- @version 3.5.0
 -- @author Lluís Calsina Pipó - Guaita31T
 -- @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
 -- @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -27,7 +27,7 @@ CREATE POLICY "incidents_insert_staff"
 
 -- 3. Endurir INSERT a public.sightings per a personal autenticat:
 --    - coord: flexibilitat total per registrar visuals per ràdio en nom de torres o unitats.
---    - tower / pvi / park_ranger: només poden inserir en nom propi, sense agrupar ni alterar pesos.
+--    - tower / pvi / park_ranger / adf: només poden inserir en nom propi, sense agrupar ni alterar pesos.
 DROP POLICY IF EXISTS "sightings_insert_staff" ON public.sightings;
 CREATE POLICY "sightings_insert_staff"
   ON public.sightings
@@ -36,7 +36,7 @@ CREATE POLICY "sightings_insert_staff"
   WITH CHECK (
     public.get_my_role() = 'coord'
     OR (
-      public.get_my_role() IN ('tower', 'pvi', 'park_ranger')
+      public.get_my_role() IN ('tower', 'pvi', 'park_ranger', 'adf')
       AND observer_id = auth.uid()
       AND observer_role = public.get_my_role()
       AND incident_id IS NULL

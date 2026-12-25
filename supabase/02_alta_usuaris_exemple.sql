@@ -16,5 +16,6 @@ VALUES
   ('<UUID_AGENT_01>', 'AG-MN-01', 'pvi', 'METRO_NORD'),
   ('<UUID_AGENT_02>', 'AG-MN-02', 'pvi', 'METRO_NORD'),
   ('<UUID_TORRE_OBAC>', 'T-OBAC', 'tower', 'METRO_NORD'),
-  ('<UUID_GUARDA_PARC>', 'GP-SANTLL', 'park_ranger', 'METRO_NORD')
+  ('<UUID_GUARDA_PARC>', 'GP-SANTLL', 'park_ranger', 'METRO_NORD'),
+  ('<UUID_ADF_247>', 'ADF-247', 'adf', 'METRO_NORD')
 ON CONFLICT (id) DO UPDATE SET callsign = EXCLUDED.callsign, role = EXCLUDED.role, sector_id = EXCLUDED.sector_id;

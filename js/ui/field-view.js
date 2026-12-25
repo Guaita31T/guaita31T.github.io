@@ -4,7 +4,7 @@
  * i enviament directe a la safata d'entrada de Sala de Control (l'agrupació la fa Coordinació).
  * @project Guaita31T
  * @module ui/field-view
- * @version 3.4.2
+ * @version 3.5.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -108,7 +108,7 @@ export function renderFieldView() {
         <div class="card" style="text-align:center;padding:24px;">
           <h2 style="margin:0 0 8px 0;">Accés exclusiu per a Vigilants / Agents</h2>
           <p style="font-size:0.88rem;color:var(--text-muted);margin:0 0 14px 0;">
-            Inicia sessió amb el teu usuari personal d'Agent, Torre de guaita o Guarda de Parc per enviar visuals a Sala de Control.
+            Inicia sessió amb el teu usuari d'Agent, Torre de guaita, Guarda de Parc o ADF per enviar visuals a Sala de Control.
           </p>
           <button id="field-login-gate" class="btn btn-forest">Accés Agent</button>
         </div>
@@ -142,6 +142,7 @@ export function renderFieldView() {
               <option value="pvi" ${state.fieldProfile.observerRole === 'pvi' ? 'selected' : ''}>Vigilant / Agent</option>
               <option value="tower" ${state.fieldProfile.observerRole === 'tower' ? 'selected' : ''}>Torre / Guaita fixa</option>
               <option value="park_ranger" ${state.fieldProfile.observerRole === 'park_ranger' ? 'selected' : ''}>Guarda de Parc</option>
+              <option value="adf" ${state.fieldProfile.observerRole === 'adf' ? 'selected' : ''}>ADF</option>
             </select>
           </label>
           <label class="field-lbl">Torre / Punt fix (opcional)

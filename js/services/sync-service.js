@@ -5,7 +5,7 @@
  * - Suporta catàleg dinàmic de torres (`fixed_points`), fusió d'incidents i gestió de personal (`profiles`).
  * @project Guaita31T
  * @module services/sync-service
- * @version 3.4.2
+ * @version 3.5.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -33,7 +33,8 @@ const DEMO_PROFILES = [
   { id: 'sim-pvi-1', callsign: 'AG-MN-01', role: 'pvi', sector_id: 'METRO_NORD', default_tower_id: null, is_active: true },
   { id: 'sim-pvi-2', callsign: 'AG-MS-02', role: 'pvi', sector_id: 'METRO_SUD', default_tower_id: null, is_active: true },
   { id: 'sim-tower-1', callsign: 'T-OBAC', role: 'tower', sector_id: 'METRO_NORD', default_tower_id: 't-obac', is_active: true },
-  { id: 'sim-ranger-1', callsign: 'GP-SANTLL', role: 'park_ranger', sector_id: 'METRO_NORD', default_tower_id: null, is_active: true }
+  { id: 'sim-ranger-1', callsign: 'GP-SANTLL', role: 'park_ranger', sector_id: 'METRO_NORD', default_tower_id: null, is_active: true },
+  { id: 'sim-adf-1', callsign: 'ADF-247', role: 'adf', sector_id: 'METRO_NORD', default_tower_id: null, is_active: true }
 ];
 
 function dataUrlToBlob(dataUrl) {
@@ -338,7 +339,7 @@ class SimulatorAdapter {
     return { ok: true, created, updated, invitesSent, errors, results };
   }
 
-  async bulkDeactivateStaff({ sectorId = 'ALL', roles = ['pvi', 'tower', 'park_ranger'] } = {}) {
+  async bulkDeactivateStaff({ sectorId = 'ALL', roles = ['pvi', 'tower', 'park_ranger', 'adf'] } = {}) {
     const roleSet = new Set(roles.filter((r) => r !== 'coord'));
     let deactivatedCount = 0;
     for (const p of state.profiles) {
@@ -1306,7 +1307,7 @@ class SupabaseAdapter {
     });
   }
 
-  async bulkDeactivateStaff({ sectorId = 'ALL', roles = ['pvi', 'tower', 'park_ranger'] } = {}) {
+  async bulkDeactivateStaff({ sectorId = 'ALL', roles = ['pvi', 'tower', 'park_ranger', 'adf'] } = {}) {
     const roleSet = new Set(roles.filter((r) => r !== 'coord'));
     const targetIds = state.profiles
       .filter((p) => p.is_active && roleSet.has(p.role) && (sectorId === 'ALL' || p.sector_id === sectorId))
@@ -1318,7 +1319,7 @@ class SupabaseAdapter {
     });
     await this.loadProfiles();
     this.notifySessionRevoked(targetIds, {
-      allNonCoord: sectorId === 'ALL',
+      allNonCoord: sectorId === 'ALL' && roleSet.size >= 4,
       reason: 'El teu compte ha estat desactivat en la baixa massiva de torn. Sessió tancada.'
     });
     return res;
@@ -2396,7 +2397,7 @@ class DemoSandboxAdapter {
     return { ok: true, created, updated, invitesSent, errors: [], results };
   }
 
-  async bulkDeactivateStaff({ sectorId = 'ALL', roles = ['pvi', 'tower', 'park_ranger'] } = {}) {
+  async bulkDeactivateStaff({ sectorId = 'ALL', roles = ['pvi', 'tower', 'park_ranger', 'adf'] } = {}) {
     const roleSet = new Set(roles.filter((r) => r !== 'coord'));
     let deactivatedCount = 0;
     for (const p of state.profiles) {

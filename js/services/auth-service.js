@@ -3,7 +3,7 @@
  * Vigilant / Agent), amb compte individual per agent i neteja segura en tancar sessió.
  * @project Guaita31T
  * @module services/auth-service
- * @version 3.4.2
+ * @version 3.5.0
  * @author Lluís Calsina Pipó - Guaita31T
  * @copyright (c) 2026 Lluís Calsina Pipó. Tots els drets reservats.
  * @license Propietària — Obra registrada al Registre de la Propietat Intel·lectual (RPI).
@@ -281,7 +281,7 @@ export const authService = {
   /**
    * Inicia sessió validant el portal seleccionat ('coord' o 'agent').
    * - Portal 'coord': exigeix estrictament role === 'coord'.
-   * - Portal 'agent': accepta agents individuals ('pvi', 'tower', 'park_ranger') i bloqueja 'coord'
+   * - Portal 'agent': accepta agents individuals i ADF ('pvi', 'tower', 'park_ranger', 'adf') i bloqueja 'coord'
    *   o redirigeix segons el seu perfil oficial.
    */
   async signIn(email, password, expectedPortal = 'any') {
@@ -412,7 +412,8 @@ export const authService = {
       coord: 'Coordinació',
       pvi: 'Vigilant / Agent',
       tower: 'Torre / Guaita',
-      park_ranger: 'Guarda de Parc'
+      park_ranger: 'Guarda de Parc',
+      adf: 'ADF'
     };
     return map[this.profile.role] || this.profile.role;
   },
