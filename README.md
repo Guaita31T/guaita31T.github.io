@@ -21,7 +21,7 @@ Dissenyada específicament com a eina operativa interna per al **Programa de Vig
 ### 3. Nucli Geodèsic Blindat, Sensors 3D i Offline-First
 * **Nucli matemàtic (`js/core/geo-math.js`):** Projecció Krüger 4t ordre ETRS89 UTM 31T (< 1 mm), validació de domini (`isValidUtm31T` / `isInsideZone31T`), solver IRLS invariant a l'escala amb control de línia base per parells (`short_baseline`), límit oficial 60 km (`too_far`), el·lipse 95% sense doble penalització i filtre iteratiu d'outliers LOO (*stepwise*).
 * **Brúixola 3D i Radar SVG (`compass-hud.js`, `offline-radar.js`):** Quaternions validats, correcció de Nord Vertader a iOS (`webkitCompassHeading` sense doble declinació), filtre circular EMA blindat i Radar Vectorial SVG offline amb motor anti-solapament d'etiquetes (`computeRadarLabelLayout`).
-* **Arrencada en fred 100% offline:** Llibreries Leaflet 1.9.4 i Supabase JS v2 servides localment des de `./vendor/`, perfil autenticat en cau IndexedDB (`cached_auth_profile`) i Service Worker `v3.4.2`.
+* **Arrencada en fred 100% offline:** Llibreries Leaflet 1.9.4 i Supabase JS v2 servides localment des de `./vendor/`, perfil autenticat en cau IndexedDB (`cached_auth_profile`) i Service Worker `v3.5.0`.
 * **Geocodificació oficial sense Nominatim (`geocoder-service.js`):** Consulta primària PostGIS RPC (`public.get_municipi_by_utm31t` sobre `public.municipis` en EPSG:25831) amb fallback automàtic al Geocodificador Invers oficial de l'ICGC.
 * **Seguretat XSS i Immutabilitat Forense:** Mòdul `js/utils/sanitize.js` aplicat a totes les vistes, popups i informes; polítiques RLS endurides (`06_rls_hardening.sql`) amb `sightings` i `incident_audit_log` immutables (sense `DELETE`).
 
